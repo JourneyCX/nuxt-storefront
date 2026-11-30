@@ -35,7 +35,7 @@ export function useTradeCart() {
       if (res.status === 200 && data?.success) {
         if (data.lines) view.value = data
       } else {
-        notice.value = String(data?.error || data?.statusMessage || 'That did not work. Please try again.')
+        notice.value = tradeErrorText(res.status, data)
         if (data?.cart?.lines) view.value = data.cart
       }
       return { status: res.status, data }
