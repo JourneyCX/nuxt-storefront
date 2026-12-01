@@ -1,9 +1,10 @@
 import { accountCall } from '~/server/utils/tradeAccountApi'
+import { getRawQuery } from '~/server/utils/http-compat'
 import { parseStatementQuery, statementCsv } from '~/utils/tradeAccount'
 
 // GET /api/trade/account/statement.csv?from=&to= -- the same statement as a spreadsheet file.
 export default defineEventHandler(async (event) => {
-  const { from, to } = parseStatementQuery(getQuery(event), new Date())
+  const { from, to } = parseStatementQuery(getRawQuery(event), new Date())
   const d = await accountCall(event, 'account_statement', { from, to })
   const res = event.node.res
   res.setHeader('Content-Type', 'text/csv; charset=utf-8')
