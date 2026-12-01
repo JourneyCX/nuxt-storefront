@@ -11,6 +11,7 @@ export interface TradeMe {
   onHold?:      boolean
   creditHold?:  boolean
   checkout?:    boolean   // Session 5a: this buyer can order (cart and checkout are open)
+  account?:     boolean   // false when the merchant's back office has no buyer account area: the "My account" link is hidden
   company?:     string | null
   name?:        string | null
 }

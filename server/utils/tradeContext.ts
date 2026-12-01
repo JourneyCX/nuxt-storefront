@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { H3Event } from 'h3'
 import { getRawCookie, setRawCookie, deleteRawCookie } from '~/server/utils/http-compat'
 import { stratumSignedPost } from '~/server/utils/stratumSigning'
+import { accountAvailable } from '~/utils/tradeAccount'
 
 // B2B Session 4: trade login state for the merchant's storefront.
 //
@@ -35,14 +36,15 @@ export interface TradeState {
   active:      boolean                 // signed in AND the company is approved and not on hold
   onHold:      boolean
   creditHold:  boolean                 // Session 5b: signed in and may order, but every order is held for the merchant
+  account:     boolean                 // the back office that answers this tenant has the buyer account area (false only when CI3 itself answers)
   checkout:    boolean                 // Session 5a: trade ordering is switched on for this tenant (Stratum decides; read live with the session)
 }
 
-export const TRADE_OFF: TradeState = { enabled: false, mode: 'off', windowPrice: 'hidden', publicPages: [], buyer: null, active: false, onHold: false, creditHold: false, checkout: false }
+export const TRADE_OFF: TradeState = { enabled: false, mode: 'off', windowPrice: 'hidden', publicPages: [], buyer: null, active: false, onHold: false, creditHold: false, account: true, checkout: false }
 
 const MODE_TTL_MS = 30_000
-const modeMemo = new Map<string, { at: number; value: Omit<TradeState, 'buyer' | 'active' | 'onHold' | 'creditHold' | 'checkout'> }>()
-const modeInflight = new Map<string, Promise<Omit<TradeState, 'buyer' | 'active' | 'onHold' | 'creditHold' | 'checkout'>>>()
+const modeMemo = new Map<string, { at: number; value: Omit<TradeState, 'buyer' | 'active' | 'onHold' | 'creditHold' | 'account' | 'checkout'> }>()
+const modeInflight = new Map<string, Promise<Omit<TradeState, 'buyer' | 'active' | 'onHold' | 'creditHold' | 'account' | 'checkout'>>>()
 
 const COOKIE_TTL_SECONDS = 12 * 60 * 60
 
@@ -100,7 +102,7 @@ export function requestHost(event: H3Event): string {
   return String((h['x-forwarded-host'] as string) || (h['host'] as string) || '').split(',')[0].trim().toLowerCase()
 }
 
-type ModeValue = Omit<TradeState, 'buyer' | 'active' | 'onHold' | 'creditHold' | 'checkout'>
+type ModeValue = Omit<TradeState, 'buyer' | 'active' | 'onHold' | 'creditHold' | 'account' | 'checkout'>
 
 /** Mode for this storefront host, memoised for 30 s (a change takes effect within about half a minute). */
 async function modeFor(event: H3Event, tenantId: number): Promise<ModeValue> {
@@ -181,7 +183,7 @@ export async function resolveTrade(event: H3Event): Promise<TradeState> {
   if (!tenantId) return TRADE_OFF
   const m = await modeFor(event, tenantId)
   if (!m.enabled) return TRADE_OFF
-  const state: TradeState = { ...m, buyer: null, active: false, onHold: false, creditHold: false, checkout: false }
+  const state: TradeState = { ...m, buyer: null, active: false, onHold: false, creditHold: false, account: true, checkout: false }
   const sid = readTradeSid(event, tenantId)
   if (!sid) return state
   const res = await checkSession(event, tenantId, sid)
@@ -190,6 +192,7 @@ export async function resolveTrade(event: H3Event): Promise<TradeState> {
     state.active = !!res.data.active
     state.onHold = !res.data.active && res.data.reason === 'on_hold'
     state.creditHold = !!res.data.active && res.data.reason === 'credit_hold'
+    state.account = accountAvailable(res.data) // only the CI3 answer says false; an answer without the key is the platform's, which has the area
     state.checkout = res.data.checkout === true
   } else if (res && res.status === 401) {
     clearTradeCookie(event, tenantId) // revoked, expired, contact deactivated, company declined

@@ -92,3 +92,8 @@ export function decideAccountReply(httpStatus: number, data: unknown): AccountRe
   if (httpStatus === 429) return { status: 429, ok: false, message: 'Too many requests. Please try again in a minute.' }
   return { status: 503, ok: false, message: 'Your account figures cannot be fetched right now. Please try again in a few minutes.', code: 'ACCOUNT_UNAVAILABLE' }
 }
+
+/** Does the back office that answered the session have the buyer account area? Only the CI3 answer says `account: false`; the platform's answer has no such key. */
+export function accountAvailable(sessionData: unknown): boolean {
+  return !(sessionData && typeof sessionData === 'object' && (sessionData as Record<string, unknown>).account === false)
+}

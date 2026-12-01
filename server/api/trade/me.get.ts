@@ -13,6 +13,7 @@ export default defineEventHandler((event) => {
     onHold:      t.onHold,
     creditHold:  t.active && t.creditHold,
     checkout:    t.active && t.checkout,
+    account:     t.account,
     company:     t.buyer ? t.buyer.company_name : null,
     name:        t.buyer ? t.buyer.contact_name : null,
   }
