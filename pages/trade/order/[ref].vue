@@ -10,6 +10,8 @@ const ref_ = String(route.params.ref ?? '')
 const requestFetch = useRequestFetch()
 const { data: o, error } = await useAsyncData(`trade-order-${ref_}`, () => requestFetch<any>(`/api/trade/order/${encodeURIComponent(ref_)}`).catch(() => null))
 
+import { tradeInvoiceLink } from '~/utils/tradeInvoiceLink'
+const invoiceLink = computed(() => tradeInvoiceLink(o.value))
 const sym = computed(() => (o.value?.currency === 'ZAR' ? 'R' : o.value?.currency || ''))
 function money(v: string | number) {
   const n = Number(v)
@@ -91,6 +93,12 @@ async function uploadPop(e: Event) {
         <tr v-if="o.vat_applies"><td style="padding:4px 12px 4px 0">VAT</td><td style="text-align:right">{{ money(o.totals.tax) }}</td></tr>
         <tr style="font-weight:700;font-size:18px"><td style="padding:10px 12px 0 0;border-top:1px solid #e2e8f0">Total{{ o.vat_applies ? ' incl. VAT' : '' }}</td><td style="text-align:right;border-top:1px solid #e2e8f0">{{ money(o.totals.gross) }}</td></tr>
       </table>
+
+      <p v-if="invoiceLink" style="margin:24px 0 0" data-testid="order-invoice-link">
+        <a :href="invoiceLink.href" target="_blank" rel="noopener" :data-pay-now="invoiceLink.payNow ? 'yes' : 'no'"
+          :style="invoiceLink.payNow ? 'display:inline-block;background:#2f855a;color:#fff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:6px' : 'font-weight:600'">{{ invoiceLink.label }}</a>
+        <span v-if="invoiceLink.payNow" style="margin-left:10px;color:#718096;font-size:13px">Opens your invoice, where you can pay online.</span>
+      </p>
 
       <div v-if="o.status !== 'cancelled' && o.status !== 'expired'" style="background:#f7fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin-top:24px;font-size:14px" data-testid="order-payment">
         <template v-if="o.payment.basis === 'terms'"><strong>Payment: on account</strong>, {{ o.payment.terms_name }}.<template v-if="o.invoice_number"> Due {{ o.payment.due_date }}.</template><template v-else> Your invoice is issued when the order is approved.</template></template>
