@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ShippingCheckoutRate, ShippingCheckoutRatesResponse } from '~/server/utils/stratum'
+import { courierToShow } from '~/utils/shippingLabel'
 
 const {
   cart, cartLoading, itemCount, fetchCart,
@@ -83,7 +84,8 @@ function rateIcon(rate: ShippingCheckoutRate) {
 }
 function rateMeta(rate: ShippingCheckoutRate) {
   const parts: string[] = []
-  if (rate.courier_name) parts.push(rate.courier_name)
+  const courier = courierToShow(rate)
+  if (courier) parts.push(courier)
   if (rate.eta_days) parts.push(`${rate.eta_days} day${rate.eta_days === 1 ? '' : 's'}`)
   return parts.join(' · ')
 }

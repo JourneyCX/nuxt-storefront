@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { WcCheckoutPayload, WcOrder } from '~/server/utils/woocommerce'
+import { rateTitle } from '~/utils/shippingLabel'
 
 const { cart, cartLoading, itemCount, fetchCart } = useCart()
 // The courier/rate choice is now made on /cart (before any contact/billing
@@ -391,7 +392,7 @@ useHead({ title: 'Checkout' })
           <h2 style="font-size:18px;font-weight:600;color:#2d3748;margin:0 0 16px">Delivery</h2>
           <div v-if="selectedRate" style="display:flex;align-items:center;justify-content:space-between;border:1.5px solid #3182ce;background:#ebf4ff;border-radius:8px;padding:12px 16px;margin-bottom:24px">
             <span style="font-size:14px;color:#2d3748">
-              {{ selectedRate.courier_name ? `${selectedRate.courier_name} — ` : '' }}{{ selectedRate.service_name }}
+              {{ rateTitle(selectedRate) }}
               <span v-if="selectedRate.eta_days" style="color:#a0aec0">({{ selectedRate.eta_days }} day{{ selectedRate.eta_days === 1 ? '' : 's' }})</span>
             </span>
             <strong style="font-size:14px;color:#2d3748">
