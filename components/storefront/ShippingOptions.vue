@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { courierToShow } from '~/utils/shippingLabel'
 // Vue twin of studio-app's ShippingOptions.tsx ("Shipping Options (Any
 // Provider)" Puck block) — was entirely missing from StorefrontRenderer.vue's
 // componentMap (rendered as "Unknown component" on any real page), same class
@@ -165,7 +166,7 @@ function needsPickupPick(rate: ShippingRate) {
   return !!rate.is_pickup_point && !rate.pickup_point_id
 }
 function rateMeta(rate: ShippingRate) {
-  const courier  = props.showCourierNames !== false ? (rate.courier_name ?? '') : ''
+  const courier  = props.showCourierNames !== false ? courierToShow(rate) : ''
   const eta      = props.showEstDelivery !== false && rate.eta_days
     ? `${rate.eta_days} day${rate.eta_days !== 1 ? 's' : ''}` : ''
   const isResolvedPickup = !!rate.is_pickup_point && !!rate.pickup_point_id

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { courierToShow } from '~/utils/shippingLabel'
 // Vue twin of studio-app's ShippingSummary.tsx ("Shipping Summary (Any
 // Provider)" block) — see ShippingOptions.vue's header comment. Purely a
 // listener: renders whatever rate/pickup point ShippingOptions.vue /
@@ -14,6 +15,7 @@ const props = defineProps<{
 }>()
 
 interface ShippingRate {
+  provider?:        string
   service_name?:    string
   price?:           number
   currency?:        string
@@ -59,7 +61,7 @@ const isPickup  = computed(() => !!rate.value?.is_pickup_point)
 const isFree    = computed(() => (rate.value?.price ?? 0) === 0)
 const icon      = computed(() => isPickup.value ? '📦' : isFree.value ? '🎁' : '🚚')
 const name      = computed(() => resolvedPickupName.value || rate.value?.service_name || 'Delivery')
-const courier   = computed(() => showCourier.value && rate.value?.courier_name ? ` · ${rate.value.courier_name}` : '')
+const courier   = computed(() => showCourier.value && courierToShow(rate.value) ? ` · ${courierToShow(rate.value)}` : '')
 const eta       = computed(() => showEta.value && rate.value?.eta_days ? `${rate.value.eta_days} day${rate.value.eta_days !== 1 ? 's' : ''}` : '')
 const hasResolvedPickup = computed(() => isPickup.value && !!(pickupPoint.value || rate.value?.pickup_point_id))
 
