@@ -9,7 +9,8 @@
 // domain (get_option('store_theme_manager_demo_domain') on the CI3 side) —
 // see theme_preview.php's own "View Demo" link for the sibling admin-side
 // entry point this page is the public counterpart of.
-import { fetchPublishedThemes, type PublishedThemeSummary } from '~/server/utils/stratum'
+import type { PublishedThemeSummary } from '~/server/utils/stratum'
+import { viewState } from '~/utils/viewState'
 
 // Own minimal chrome, not the tenant's real site header/footer — same
 // reasoning as pages/preview/[theme].vue: this page's purpose (browsing
@@ -18,13 +19,20 @@ import { fetchPublishedThemes, type PublishedThemeSummary } from '~/server/utils
 // here specifically, unlike a normal storefront page.
 definePageMeta({ layout: false })
 
-const config = useRuntimeConfig()
-
-const { data: themes } = await useAsyncData<PublishedThemeSummary[]>(
+// Same-origin route, not a direct call with config.stratumInternalUrl: that value is server-only and is undefined when this runs in
+// the browser (an in-app visit), which used to show an empty gallery (Decision Log #154).
+const requestFetch = useRequestFetch()
+const { data: themes, status, refresh } = await useAsyncData<PublishedThemeSummary[] | null>(
   'published-themes',
-  () => fetchPublishedThemes(config.stratumInternalUrl),
-  { server: true }
+  () => requestFetch<{ themes: PublishedThemeSummary[] }>('/api/published-themes').then(r => r.themes).catch(() => null),
+  { server: true, lazy: import.meta.client }
 )
+const view = computed(() => viewState({
+  answered: status.value === 'success' || status.value === 'error',
+  failed: themes.value === null && status.value !== 'pending' && status.value !== 'idle',
+  hasData: (themes.value ?? []).length > 0,
+  nothingIs: 'empty',
+}))
 
 const activeCategory = ref<string>('all')
 
@@ -66,7 +74,14 @@ useHead({
       </button>
     </nav>
 
-    <div v-if="visibleThemes.length" class="sb-themes__grid">
+    <p v-if="view === 'loading'" class="sb-themes__empty" role="status" data-testid="themes-loading">Loading themes…</p>
+
+    <div v-else-if="view === 'failed'" class="sb-themes__empty" role="alert" data-testid="themes-failed">
+      The themes could not be loaded just now.
+      <button type="button" style="margin-left:8px" @click="refresh()">Try again</button>
+    </div>
+
+    <div v-else-if="visibleThemes.length" class="sb-themes__grid">
       <NuxtLink
         v-for="theme in visibleThemes"
         :key="theme.id"

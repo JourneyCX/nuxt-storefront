@@ -4,6 +4,9 @@ import type { WcCart } from '~/server/utils/woocommerce'
 const cart       = ref<WcCart | null>(null)
 const cartOpen   = ref(false)
 const cartLoading = ref(false)
+// True once the cart has been asked for at least once (it is asked in the browser, after the page appears). Until then a page says
+// "Loading", never "Your cart is empty" (Decision Log #154).
+const cartLoaded = ref(false)
 
 export function useCart() {
   const itemCount = computed(() => cart.value?.items_count ?? 0)
@@ -17,6 +20,7 @@ export function useCart() {
       cart.value = null
     } finally {
       cartLoading.value = false
+      cartLoaded.value = true
     }
   }
 
@@ -97,6 +101,7 @@ export function useCart() {
     cart:         readonly(cart),
     cartOpen:     readonly(cartOpen),
     cartLoading:  readonly(cartLoading),
+    cartLoaded:   readonly(cartLoaded),
     couponLoading: readonly(couponLoading),
     couponError:   readonly(couponError),
     itemCount,

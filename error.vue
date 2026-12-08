@@ -9,6 +9,8 @@ const title = computed(() => notFound.value ? 'Page not found' : 'Something went
 useHead({ title, meta: [{ name: 'robots', content: 'noindex' }] })
 
 function goHome() { clearError({ redirect: '/' }) }
+// A failed load (not a missing page) can be tried again on the same address (Decision Log #154).
+function retry() { reloadNuxtApp({ persistState: false }) }
 </script>
 
 <template>
@@ -19,6 +21,7 @@ function goHome() { clearError({ redirect: '/' }) }
       <p style="margin:0 0 28px;color:#718096;line-height:1.6">
         {{ notFound ? 'The page you are looking for does not exist or is no longer available.' : 'Please try again in a moment.' }}
       </p>
+ <button v-if="!notFound" type="button" @click="retry" style="background:#2b6cb0;color:#fff;border:none;border-radius:6px;padding:12px 24px;font-size:15px;font-weight:600;cursor:pointer;margin-right:8px">Try again</button>
       <button type="button" @click="goHome" style="background:#1a202c;color:#fff;border:none;border-radius:6px;padding:12px 24px;font-size:15px;font-weight:600;cursor:pointer">Go to the home page</button>
     </div>
   </div>

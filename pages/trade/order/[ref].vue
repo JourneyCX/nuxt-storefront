@@ -2,8 +2,8 @@
 // Trade order confirmation (B2B Session 5a). Everything is read back from Stratum for the signed-in company.
 useHead({ title: 'Order confirmation', meta: [{ name: 'robots', content: 'noindex' }] })
 
-const { me } = await useTrade()
-if (!me.value.enabled) throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
+const { me, requireTrade } = await useTrade()
+requireTrade()
 
 const route = useRoute()
 const ref_ = String(route.params.ref ?? '')

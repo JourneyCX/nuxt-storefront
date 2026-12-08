@@ -4,8 +4,8 @@ import { INVOICE_STATUSES, STATUS_LABELS, STATE_LABELS, SOURCE_LABELS, moneyText
 
 useHead({ title: 'Invoices and credit notes', meta: [{ name: 'robots', content: 'noindex' }] })
 
-const { me } = await useTrade()
-if (!me.value.enabled) throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
+const { me, requireTrade } = await useTrade()
+requireTrade()
 
 const route = useRoute()
 const query = computed(() => parseInvoiceQuery(route.query as Record<string, unknown>))

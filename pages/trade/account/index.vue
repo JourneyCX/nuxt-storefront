@@ -4,8 +4,8 @@ import { moneyText } from '~/utils/tradeAccount'
 
 useHead({ title: 'My account', meta: [{ name: 'robots', content: 'noindex' }] })
 
-const { me } = await useTrade()
-if (!me.value.enabled) throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
+const { me, requireTrade } = await useTrade()
+requireTrade()
 
 const requestFetch = useRequestFetch()
 const { data: s } = await useAsyncData('trade-account-summary', () => requestFetch<any>('/api/trade/account/summary')

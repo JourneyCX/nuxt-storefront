@@ -12,6 +12,7 @@ export interface TradeMe {
   creditHold?:  boolean
   checkout?:    boolean   // Session 5a: this buyer can order (cart and checkout are open)
   account?:     boolean   // false when the merchant's back office has no buyer account area: the "My account" link is hidden
+  failed?:      boolean   // the /api/trade/me call itself failed: unknown, which is NOT the same as "trade is off" (Decision Log #154)
   company?:     string | null
   name?:        string | null
 }
@@ -21,7 +22,7 @@ export async function useTrade() {
   const route = useRoute()
   const { data, refresh } = await useAsyncData<TradeMe>(
     'trade-me',
-    () => requestFetch<TradeMe>('/api/trade/me').catch(() => ({ enabled: false } as TradeMe)),
+    () => requestFetch<TradeMe>('/api/trade/me').catch(() => ({ enabled: false, failed: true } as TradeMe)),
     { server: true },
   )
   const me = computed<TradeMe>(() => data.value ?? { enabled: false })
@@ -34,5 +35,15 @@ export async function useTrade() {
     window.location.assign('/')
   }
 
-  return { me, signOut }
+  /**
+   * For a trade PAGE: a real "trade is off" answer is a 404, exactly as before; a call that FAILED is a 503 ("try again"), never a
+   * not-found for a page that exists.
+   */
+  function requireTrade() {
+    if (me.value.enabled) return
+    if (me.value.failed) throw createError({ statusCode: 503, statusMessage: 'Please try again in a moment.', fatal: true })
+    throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
+  }
+
+  return { me, signOut, requireTrade }
 }

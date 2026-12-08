@@ -4,11 +4,13 @@
 // never gets here (server/middleware/trade.ts sends them to the sign-in page).
 useHead({ title: 'Your trade cart', meta: [{ name: 'robots', content: 'noindex' }] })
 
-const { me } = await useTrade()
-if (!me.value.enabled) throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
+const { me, requireTrade } = await useTrade()
+requireTrade()
 
-const { view, busy, notice, loadError, load, act, money } = useTradeCart()
-await load(true)
+const { view, busy, notice, loadError, loaded, load, act, money } = useTradeCart()
+// Loaded in the browser, where the buyer's cookie is: "Loading" until the call returns, then the cart, the empty cart or the error
+// (Decision Log #154). Never the other way round.
+onMounted(() => { load(true) })
 
 // What the buyer typed in a quantity box, by line, until they leave the box.
 const typed = reactive<Record<number, string>>({})
@@ -41,7 +43,9 @@ const right = cell + ';text-align:right;white-space:nowrap'
   <div style="max-width:1000px;margin:32px auto;padding:0 16px" data-testid="trade-cart">
     <h1 style="font-size:28px;margin:0 0 16px">Your trade cart</h1>
 
-    <p v-if="loadError" role="alert" style="background:#fff5f5;border:1px solid #fed7d7;color:#c53030;border-radius:6px;padding:10px 12px">{{ loadError }}</p>
+    <p v-if="!loaded" role="status" aria-live="polite" data-testid="cart-loading" style="color:#718096;padding:24px 0">Loading your cart…</p>
+
+    <p v-else-if="loadError" role="alert" style="background:#fff5f5;border:1px solid #fed7d7;color:#c53030;border-radius:6px;padding:10px 12px">{{ loadError }}</p>
 
     <template v-else-if="view">
       <p v-if="notice" role="alert" data-testid="cart-notice" style="background:#fffaf0;border:1px solid #fbd38d;color:#7b341e;border-radius:6px;padding:10px 12px;margin:0 0 16px">{{ notice }}</p>

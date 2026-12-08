@@ -4,8 +4,8 @@ import { KIND_LABELS, moneyText, parseStatementQuery } from '~/utils/tradeAccoun
 
 useHead({ title: 'Statement', meta: [{ name: 'robots', content: 'noindex' }] })
 
-const { me } = await useTrade()
-if (!me.value.enabled) throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
+const { me, requireTrade } = await useTrade()
+requireTrade()
 
 const route = useRoute()
 const range = computed(() => parseStatementQuery(route.query as Record<string, unknown>, new Date()))
