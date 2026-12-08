@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ShippingCheckoutRate, ShippingCheckoutRatesResponse } from '~/server/utils/stratum'
 import { courierToShow } from '~/utils/shippingLabel'
+import { isDeliveryUnavailable, emptyRatesMessage } from '~/utils/deliveryAvailability'
 
 const {
   cart, cartLoading, cartLoaded, itemCount, fetchCart,
@@ -70,6 +71,8 @@ const cartNeedsShipping = computed(() => itemCount.value > 0)
 const shippingLoading = ref(false)
 const shippingChecked = ref(false)
 const shippingRates   = ref<ShippingCheckoutRate[]>([])
+// #159: Stratum says the store has no delivery option at all (not just none for this address).
+const deliveryUnavailable = ref(false)
 
 const provinceOptions = computed(() => STATE_OPTIONS[quoteAddress.country] ?? null)
 watch(() => quoteAddress.country, () => { quoteAddress.state = '' })
@@ -131,6 +134,7 @@ async function fetchShippingRates() {
       },
     })
     shippingRates.value = result.rates ?? []
+    deliveryUnavailable.value = isDeliveryUnavailable(result)
 
     if (shippingRates.value.length === 1) {
       await onSelectRate(shippingRates.value[0])
@@ -139,6 +143,7 @@ async function fetchShippingRates() {
     }
   } catch {
     shippingRates.value = []
+    deliveryUnavailable.value = false
     selectRate(null)
   } finally {
     shippingChecked.value = true
@@ -366,7 +371,7 @@ useHead({ title: 'Your Cart' })
         </div>
         <div v-else-if="shippingChecked && shippingRates.length === 0"
           style="background:#fff5f5;border:1px solid #fed7d7;border-radius:8px;padding:14px 16px;color:#c53030;font-size:13px">
-          We don't currently ship to this address. Please contact us or try a different address.
+          {{ emptyRatesMessage(deliveryUnavailable) }}
         </div>
         <div v-else-if="shippingRates.length">
           <div v-for="rate in shippingRates" :key="rateKey(rate)"

@@ -5,6 +5,7 @@ import { getRawCookie, setRawCookie, deleteRawCookie, getRawBody } from '~/serve
 import { getAccountSession } from '~/server/utils/accountSession'
 import { reserveSupplierNetworkStock, SupplierNetworkReservationError } from '~/server/utils/supplierNetwork'
 import { randomUUID } from 'node:crypto'
+import { checkoutDeliveryRefusal } from '~/utils/deliveryAvailability'
 
 export default defineEventHandler(async (event) => {
   const config   = useRuntimeConfig()
@@ -25,6 +26,31 @@ export default defineEventHandler(async (event) => {
 
   const wcSession = getRawCookie(event, `wc-session-${tenantId}`) ?? undefined
   const store     = createWcStoreClient(creds.url)
+
+  // The shopper's delivery choice as Stratum kept it (any provider). Used for the #159 check just below and for the
+  // F12 external-rate handling further down.
+  const wooStoreId      = event.context.wooStoreId as number | null
+  const shippingSession = getRawCookie(event, `shipping-session-${tenantId}`)
+  let externalRate: { provider: string; courier_name?: string | null; service_name: string; price: number } | null = null
+  let hasStratumSelection = false
+  if (wooStoreId && shippingSession) {
+    const sel = await fetchSelectedShippingCheckoutRate(config.stratumInternalUrl, wooStoreId, shippingSession, tenantId).catch(() => ({ rate: null }))
+    hasStratumSelection = !!sel.rate
+    if (sel.rate && sel.rate.provider !== 'woocommerce_native') externalRate = sel.rate as typeof externalRate
+  }
+
+  // #159 safety net: no delivery choice = no order. A store with no delivery option gives the cart no rate to choose,
+  // and WooCommerce itself would still create the order (with no zones it reports needs_shipping = false), so the
+  // refusal happens here, before anything is reserved or created. If the cart cannot be read, WooCommerce decides.
+  if (!hasStratumSelection) {
+    const wcCart = await store.getCart(wcSession).then(r => r.data).catch(() => null)
+    const refusal = wcCart
+      ? checkoutDeliveryRefusal({ itemCount: wcCart.items_count ?? wcCart.items?.length ?? 0, hasStratumSelection, wcPackages: wcCart.shipping_rates })
+      : null
+    if (refusal) {
+      throw createError({ statusCode: 409, statusMessage: refusal })
+    }
+  }
 
   // ── Supplier Network: checkout-time stock reservation ─────────────────────
   // Must happen BEFORE store.checkout() creates the real WooCommerce order —
@@ -135,14 +161,8 @@ export default defineEventHandler(async (event) => {
   // (X-Stratum-Shipping-Pending), (2) attach the rate on the server, in this request, and verify it, writing the hold release
   // in the same save, and (3) only then return -- so PayFast is opened (redirect_url) only after the attach succeeded.
   // If the attach fails the order is cancelled and the shopper is told; nothing is charged at a total they were not shown.
-  const wooStoreId      = event.context.wooStoreId as number | null
-  const shippingSession = getRawCookie(event, `shipping-session-${tenantId}`)
-  let externalRate: { provider: string; courier_name?: string | null; service_name: string; price: number } | null = null
+  // (The selection itself is looked up above, before the Supplier Network reservation, for the #159 delivery check.)
   let expectedTotal: string | null = null
-  if (wooStoreId && shippingSession) {
-    const sel = await fetchSelectedShippingCheckoutRate(config.stratumInternalUrl, wooStoreId, shippingSession, tenantId).catch(() => ({ rate: null }))
-    if (sel.rate && sel.rate.provider !== 'woocommerce_native') externalRate = sel.rate as typeof externalRate
-  }
   if (externalRate) {
     // The total the shopper was shown: cart total with WooCommerce's native shipping swapped for the courier price.
     try {
