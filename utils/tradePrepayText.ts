@@ -20,3 +20,18 @@ export function prepayHeading(c: PrepayCase): string {
     default: return 'Payment: prepayment (EFT).'
   }
 }
+
+// Before the order exists (cart and checkout) there is no invoice and no Pay now link yet. Stratum's cart view says whether an online
+// gateway is active for the shop's currency (payment.online, CI3 #197); only a real `true` counts, so an older Stratum that does not
+// send the flag keeps today's EFT wording.
+export function checkoutPrepayCase(payment: { online?: unknown, bank_details?: unknown } | null | undefined): PrepayCase {
+  return prepayCase({ payment }, payment?.online === true)
+}
+
+export function checkoutPrepayLine(c: PrepayCase): string {
+  switch (c) {
+    case 'online_and_eft': return 'Payment: before delivery, online or by EFT. Your order is held until we receive payment.'
+    case 'online': return 'Payment: before delivery, online. Your order is held until we receive payment.'
+    default: return 'Payment: prepayment. Your order is held until we receive payment.'
+  }
+}

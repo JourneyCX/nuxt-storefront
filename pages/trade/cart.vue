@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { checkoutPrepayCase, checkoutPrepayLine } from '~/utils/tradePrepayText'
 // Trade cart (B2B Session 5a). Stratum prices every line, applies the quantity rules and works out delivery and VAT; this page
 // only shows its answer and sends the buyer's changes back. A buyer who is not signed in, or a store without trade ordering,
 // never gets here (server/middleware/trade.ts sends them to the sign-in page).
@@ -107,7 +108,7 @@ const right = cell + ';text-align:right;white-space:nowrap'
             <p v-else style="color:#4a5568;font-size:14px;margin:12px 0 0">Delivery is arranged with us after you order.</p>
             <p style="color:#4a5568;font-size:14px;margin:8px 0 0">
               <template v-if="view.payment.basis === 'terms'">Payment: on account, {{ view.payment.terms_name }}.</template>
-              <template v-else>Payment: prepayment. Your order is held until we receive payment.</template>
+              <template v-else>{{ checkoutPrepayLine(checkoutPrepayCase(view.payment)) }}</template>
             </p>
           </div>
 
