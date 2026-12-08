@@ -153,6 +153,23 @@ export async function fetchPublishedPage(
   ).catch(() => null)
 }
 
+// Like fetchPublishedPage, but says WHY there is no page: 'missing' (Stratum answered, nothing there) or 'failed' (the call itself
+// failed). A caller that shows "not found" must only do so for 'missing' (Decision Log #154).
+export type PublishedPageResult =
+  | { state: 'ok'; page: PuckPageData }
+  | { state: 'missing' }
+  | { state: 'failed' }
+
+export async function fetchPublishedPageChecked(stratumUrl: string, tenantId: number, slug: string): Promise<PublishedPageResult> {
+  try {
+    const data = await $fetch<PuckPageData | null>(`${stratumUrl}/admin/store_builder_api/published_page`, { query: { tenantId, slug } })
+    return data && data.puckJson ? { state: 'ok', page: data } : { state: 'missing' }
+  } catch (e: any) {
+    const status = Number(e?.statusCode ?? e?.status ?? e?.response?.status ?? 0)
+    return status === 404 ? { state: 'missing' } : { state: 'failed' }
+  }
+}
+
 // Category-specific product-detail template (Store_builder_api::
 // resolve_category_template()). categoryIds is the viewed product's own
 // WC categories[].id list (already present on the WcProduct the page fetches
@@ -376,6 +393,16 @@ export interface PublishedThemeSummary {
 // Public theme-gallery listing — backs the "/themes" storefront page.
 // Store_builder_api::published_themes() is a bare, unauthenticated
 // controller, same as theme_css()/preview_page() above.
+// The gallery's list, with a failed call told apart from an empty gallery (Decision Log #154). null = the call failed.
+export async function fetchPublishedThemesChecked(stratumUrl: string): Promise<PublishedThemeSummary[] | null> {
+  try {
+    const data = await $fetch<{ themes: PublishedThemeSummary[] }>(`${stratumUrl}/admin/store_builder_api/published_themes`)
+    return Array.isArray(data?.themes) ? data.themes : []
+  } catch {
+    return null
+  }
+}
+
 export async function fetchPublishedThemes(stratumUrl: string): Promise<PublishedThemeSummary[]> {
   const data = await $fetch<{ themes: PublishedThemeSummary[] }>(
     `${stratumUrl}/admin/store_builder_api/published_themes`

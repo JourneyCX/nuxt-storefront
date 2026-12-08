@@ -5,10 +5,10 @@
 // between, Stratum orders nothing and answers with the new cart so the buyer can look again.
 useHead({ title: 'Trade checkout', meta: [{ name: 'robots', content: 'noindex' }] })
 
-const { me } = await useTrade()
-if (!me.value.enabled) throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
+const { me, requireTrade } = await useTrade()
+requireTrade()
 
-const { view, busy, notice, loadError, act, money } = useTradeCart()
+const { view, busy, notice, loadError, loaded, act, money } = useTradeCart()
 const token   = ref('')
 const po      = ref('')
 const note    = ref('')
@@ -21,7 +21,10 @@ async function start() {
   if (r.status === 200 && r.data?.success) { token.value = r.data.token; po.value = r.data.cart?.po_number ?? ''; note.value = r.data.cart?.note ?? '' }
   else loadError.value = notice.value || 'Your cart could not be loaded.'
 }
-await start()
+// Prepared ONCE, in the browser (it is a POST that creates the checkout token: it used to run on the server and again on the client, and
+// on the server it had no cookie, so the buyer saw an error until the browser repeated it). Until it returns the page says so and the
+// Place order button stays off (Decision Log #154).
+onMounted(async () => { try { await start() } finally { loaded.value = true } })
 
 async function saveDetails() {
   const r = await act({ action: 'details', po: po.value, note: note.value })
@@ -95,7 +98,9 @@ const input = 'width:100%;padding:12px;border:1px solid #cbd5e0;border-radius:6p
     <p v-if="me.creditHold" role="status" data-testid="credit-hold-notice" style="background:#fffaf0;border:1px solid #fbd38d;color:#7b341e;border-radius:6px;padding:10px 12px;margin:0 0 16px">
       Your account is being reviewed by our accounts team. You can still place orders, but each one will be checked before it is processed.
     </p>
-    <p v-if="loadError" role="alert" style="background:#fff5f5;border:1px solid #fed7d7;color:#c53030;border-radius:6px;padding:10px 12px">{{ loadError }}</p>
+    <p v-if="!loaded" role="status" aria-live="polite" data-testid="checkout-loading" style="color:#718096;padding:24px 0">Preparing your checkout…</p>
+
+    <p v-else-if="loadError" role="alert" style="background:#fff5f5;border:1px solid #fed7d7;color:#c53030;border-radius:6px;padding:10px 12px">{{ loadError }}</p>
 
     <template v-else-if="view">
       <div v-if="!view.lines.length" style="padding:32px 0;color:#718096">Your cart is empty. <NuxtLink to="/" style="color:#2b6cb0">Continue shopping</NuxtLink></div>
@@ -167,9 +172,9 @@ const input = 'width:100%;padding:12px;border:1px solid #cbd5e0;border-radius:6p
               <template v-else-if="b === 'NO_LOCATION'">Choose where to deliver.</template>
               <template v-else>Some items need attention. <NuxtLink to="/trade/cart" external style="color:#c53030;text-decoration:underline">Go back to the cart</NuxtLink>.</template>
             </p>
-            <button type="button" data-testid="place-order" :disabled="placing || busy || blockers.length > 0"
+            <button type="button" data-testid="place-order" :disabled="placing || busy || !token || blockers.length > 0"
               style="width:100%;background:#2b6cb0;color:#fff;padding:14px;border:none;border-radius:8px;font-weight:700;font-size:16px;cursor:pointer;margin-top:12px"
-              :style="{ opacity: (placing || busy || blockers.length > 0) ? 0.6 : 1 }" @click="place">
+              :style="{ opacity: (placing || busy || !token || blockers.length > 0) ? 0.6 : 1 }" @click="place">
               {{ placing ? 'Placing your order…' : 'Place order' }}
             </button>
             <p style="font-size:12px;color:#718096;margin:8px 0 0"><NuxtLink to="/trade/cart" external style="color:#718096">Back to the cart</NuxtLink></p>

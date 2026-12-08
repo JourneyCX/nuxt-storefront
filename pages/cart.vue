@@ -3,7 +3,7 @@ import type { ShippingCheckoutRate, ShippingCheckoutRatesResponse } from '~/serv
 import { courierToShow } from '~/utils/shippingLabel'
 
 const {
-  cart, cartLoading, itemCount, fetchCart,
+  cart, cartLoading, cartLoaded, itemCount, fetchCart,
   removeFromCart, updateQuantity,
   couponLoading, couponError, applyCoupon, removeCoupon,
 } = useCart()
@@ -234,7 +234,7 @@ useHead({ title: 'Your Cart' })
       <span v-if="itemCount" style="font-size:16px;font-weight:400;color:#718096">({{ itemCount }})</span>
     </h1>
 
-    <div v-if="cartLoading && !cart" style="text-align:center;padding:64px;color:#a0aec0">Loading cart…</div>
+    <div v-if="(cartLoading || !cartLoaded) && !cart" style="text-align:center;padding:64px;color:#a0aec0">Loading cart…</div>
 
     <div v-else-if="!cart || cart.items.length === 0" style="text-align:center;padding:64px;color:#a0aec0">
       <div style="font-size:48px;margin-bottom:16px">🛒</div>
