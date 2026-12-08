@@ -1,4 +1,4 @@
-import { fetchPublishedPage } from '~/server/utils/stratum'
+import { fetchPublishedPageChecked } from '~/server/utils/stratum'
 import { getRawQuery } from '~/server/utils/http-compat'
 
 // Same-origin proxy for Store_builder_api::published_page() -- used by
@@ -13,5 +13,9 @@ export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig()
   const query  = getRawQuery(event)
 
-  return fetchPublishedPage(config.stratumInternalUrl, Number(query.tenantId), query.slug)
+  // 200 with the page, 404 when Stratum answered "no such page", 502 when the call itself failed. Callers that only want the page
+  // (product, blog) catch either; the home/catch-all page tells them apart (Decision Log #154).
+  const r = await fetchPublishedPageChecked(config.stratumInternalUrl, Number(query.tenantId), String(query.slug ?? ''))
+  if (r.state === 'ok') return r.page
+  throw createError({ statusCode: r.state === 'missing' ? 404 : 502, statusMessage: r.state === 'missing' ? 'Page not found' : 'The page could not be loaded.' })
 })

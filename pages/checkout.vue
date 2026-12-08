@@ -2,7 +2,7 @@
 import type { WcCheckoutPayload, WcOrder } from '~/server/utils/woocommerce'
 import { rateTitle } from '~/utils/shippingLabel'
 
-const { cart, cartLoading, itemCount, fetchCart } = useCart()
+const { cart, cartLoading, cartLoaded, itemCount, fetchCart } = useCart()
 // The courier/rate choice is now made on /cart (before any contact/billing
 // details exist -- see docs on that page), not here. quoteAddress carries
 // the city/postcode/country/state already given there so this page doesn't
@@ -437,7 +437,7 @@ useHead({ title: 'Checkout' })
       <div style="background:#f7f8fa;border-radius:12px;padding:24px;position:sticky;top:24px">
         <h2 style="font-size:16px;font-weight:700;color:#1a202c;margin:0 0 16px">Order Summary</h2>
 
-        <div v-if="cartLoading" style="text-align:center;padding:32px;color:#a0aec0;font-size:14px">
+        <div v-if="cartLoading || !cartLoaded" style="text-align:center;padding:32px;color:#a0aec0;font-size:14px">
           Loading cart…
         </div>
 

@@ -4,8 +4,8 @@
 useHead({ title: 'Trade sign in', meta: [{ name: 'robots', content: 'noindex' }] })
 
 // A store without B2B has no trade pages at all (same answer as any unknown address).
-const { me: tradeMe } = await useTrade()
-if (!tradeMe.value.enabled) throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
+const { me: tradeMe, requireTrade } = await useTrade()
+requireTrade()
 
 const route    = useRoute()
 const email    = ref('')

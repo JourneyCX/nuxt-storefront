@@ -8,6 +8,12 @@ export function useTradeCart() {
   const busy  = ref(false)
   const notice = ref('')        // plain-words result of the last change ("Minimum order for X is 6.")
   const loadError = ref('')
+  // True once the first load has RETURNED (with the cart or with an error). Until then a page shows "Loading", never "empty" or an
+  // error (Decision Log #154). A bare $fetch during server rendering carries neither the host nor the buyer's cookie, so it was
+  // answered "Not found" and the page printed that until the browser repeated the call: use the request's own fetch, and the trade
+  // pages load in the browser.
+  const loaded = ref(false)
+  const rf = useRequestFetch()
 
   function symbol(): string {
     return String(view.value?.currency_symbol || (view.value?.currency === 'ZAR' ? 'R' : view.value?.currency || ''))
@@ -19,10 +25,17 @@ export function useTradeCart() {
 
   async function load(remember = false) {
     loadError.value = ''
-    const res = await $fetch.raw<any>(`/api/trade/cart${remember ? '?remember=1' : ''}`, { ignoreResponseError: true })
-    if (res.status === 200 && res._data?.success) { view.value = res._data; return true }
-    loadError.value = String(res._data?.statusMessage || res._data?.message || 'Your cart could not be loaded.')
-    return false
+    try {
+      const res = await rf.raw<any>(`/api/trade/cart${remember ? '?remember=1' : ''}`, { ignoreResponseError: true })
+      if (res.status === 200 && res._data?.success) { view.value = res._data; return true }
+      loadError.value = String(res._data?.statusMessage || res._data?.message || 'Your cart could not be loaded.')
+      return false
+    } catch {
+      loadError.value = 'Your cart could not be loaded. Please try again.'
+      return false
+    } finally {
+      loaded.value = true
+    }
   }
 
   /** One change. Returns Stratum's answer; on success the cart is replaced by the new one; on a refusal the notice says why. */
@@ -30,7 +43,7 @@ export function useTradeCart() {
     busy.value = true
     notice.value = ''
     try {
-      const res = await $fetch.raw<any>('/api/trade/cart', { method: 'POST', body, ignoreResponseError: true })
+      const res = await rf.raw<any>('/api/trade/cart', { method: 'POST', body, ignoreResponseError: true })
       const data = res._data
       if (res.status === 200 && data?.success) {
         if (data.lines) view.value = data
@@ -44,5 +57,5 @@ export function useTradeCart() {
     }
   }
 
-  return { view, busy, notice, loadError, load, act, money, symbol }
+  return { view, busy, notice, loadError, loaded, load, act, money, symbol }
 }
