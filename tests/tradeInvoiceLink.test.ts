@@ -38,6 +38,6 @@ test('TIL-06 the order page uses it, and the order API passes the order through 
   const page = read('pages/trade/order/[ref].vue')
   assert.match(page, /tradeInvoiceLink\(o\.value\)/)
   assert.match(page, /data-testid="order-invoice-link"/)
-  assert.match(page, /v-if="invoiceLink"/)
+  assert.match(page, /v-if="invoiceLink && !prepayWaiting"/)
   assert.match(read('server/api/trade/order/[ref].get.ts'), /return r\.data\.order/)
 })
