@@ -12,6 +12,11 @@ const { data: o, error } = await useAsyncData(`trade-order-${ref_}`, () => reque
 
 import { tradeInvoiceLink } from '~/utils/tradeInvoiceLink'
 const invoiceLink = computed(() => tradeInvoiceLink(o.value))
+import { prepayCase, prepayHeading } from '~/utils/tradePrepayText'
+// A prepay order that is still waiting for its money shows the invoice link INSIDE the payment box (Decision Log #153); every other
+// order keeps the link above the box.
+const prepayWaiting = computed(() => o.value?.payment?.basis === 'prepay' && o.value?.status === 'awaiting_payment')
+const prepay = computed(() => prepayCase(o.value, invoiceLink.value?.payNow === true))
 const sym = computed(() => (o.value?.currency === 'ZAR' ? 'R' : o.value?.currency || ''))
 function money(v: string | number) {
   const n = Number(v)
@@ -94,7 +99,7 @@ async function uploadPop(e: Event) {
         <tr style="font-weight:700;font-size:18px"><td style="padding:10px 12px 0 0;border-top:1px solid #e2e8f0">Total{{ o.vat_applies ? ' incl. VAT' : '' }}</td><td style="text-align:right;border-top:1px solid #e2e8f0">{{ money(o.totals.gross) }}</td></tr>
       </table>
 
-      <p v-if="invoiceLink" style="margin:24px 0 0" data-testid="order-invoice-link">
+      <p v-if="invoiceLink && !prepayWaiting" style="margin:24px 0 0" data-testid="order-invoice-link">
         <a :href="invoiceLink.href" target="_blank" rel="noopener" :data-pay-now="invoiceLink.payNow ? 'yes' : 'no'"
           :style="invoiceLink.payNow ? 'display:inline-block;background:#2f855a;color:#fff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:6px' : 'font-weight:600'">{{ invoiceLink.label }}</a>
         <span v-if="invoiceLink.payNow" style="margin-left:10px;color:#718096;font-size:13px">Opens your invoice, where you can pay online.</span>
@@ -103,10 +108,24 @@ async function uploadPop(e: Event) {
       <div v-if="o.status !== 'cancelled' && o.status !== 'expired'" style="background:#f7fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin-top:24px;font-size:14px" data-testid="order-payment">
         <template v-if="o.payment.basis === 'terms'"><strong>Payment: on account</strong>, {{ o.payment.terms_name }}.<template v-if="o.invoice_number"> Due {{ o.payment.due_date }}.</template><template v-else> Your invoice is issued when the order is approved.</template></template>
         <template v-else>
-          <strong>Payment: prepayment (EFT).</strong> Your order is awaiting payment.
-          <div v-if="o.payment.bank_details" style="margin-top:8px;white-space:pre-line">{{ o.payment.bank_details }}</div>
-          <div v-else style="margin-top:8px">We will send you our bank details shortly.</div>
-          <div style="margin-top:8px">Please use <strong>{{ o.invoice_number }}</strong> as your payment reference.</div>
+          <strong data-testid="order-payment-heading">{{ prepayHeading(prepay) }}</strong> Your order is awaiting payment.
+          <p v-if="invoiceLink && (prepay === 'online' || prepay === 'online_and_eft')" style="margin:10px 0 0" data-testid="order-invoice-link">
+            <a :href="invoiceLink.href" target="_blank" rel="noopener" data-pay-now="yes"
+              style="display:inline-block;background:#2f855a;color:#fff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:6px">Pay now</a>
+            <span style="margin-left:10px;color:#718096;font-size:13px">Opens your invoice, where you can pay online.</span>
+          </p>
+          <template v-if="prepay === 'online_and_eft' || prepay === 'eft'">
+            <div v-if="prepay === 'online_and_eft'" style="margin-top:10px"><strong>Or pay by EFT to:</strong></div>
+            <div style="margin-top:8px;white-space:pre-line" data-testid="order-bank-details">{{ o.payment.bank_details }}</div>
+            <div style="margin-top:8px">Please use <strong>{{ o.invoice_number }}</strong> as your payment reference.</div>
+          </template>
+          <div v-else-if="prepay === 'details_pending'" style="margin-top:8px">
+            We will send you our bank details shortly.
+            <template v-if="o.invoice_number">Please use <strong>{{ o.invoice_number }}</strong> as your payment reference.</template>
+          </div>
+          <p v-if="invoiceLink && prepay !== 'online' && prepay !== 'online_and_eft'" style="margin:10px 0 0" data-testid="order-invoice-link">
+            <a :href="invoiceLink.href" target="_blank" rel="noopener" data-pay-now="no" style="font-weight:600">{{ invoiceLink.label }}</a>
+          </p>
           <div v-if="awaiting && pop.eft" style="margin-top:14px;padding-top:12px;border-top:1px solid #e2e8f0" data-testid="order-pop">
             <strong>Paid already? Upload your proof of payment.</strong>
             <ul v-if="pop.proofs.length" style="margin:8px 0;padding-left:18px" data-testid="order-pop-list">

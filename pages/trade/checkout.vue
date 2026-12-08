@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { checkoutPrepayCase } from '~/utils/tradePrepayText'
 // Trade checkout (B2B Session 5a). One button places the order, once: Stratum creates the order, takes the stock and issues
 // the invoice in a single step, or refuses with a reason and leaves the cart as it was. The page sends back only the
 // checkout token and the revision of the cart the buyer was looking at; if any price, quantity or delivery cost changed in
@@ -9,6 +10,7 @@ const { me, requireTrade } = await useTrade()
 requireTrade()
 
 const { view, busy, notice, loadError, loaded, act, money } = useTradeCart()
+const prepay = computed(() => checkoutPrepayCase(view.value?.payment))
 const token   = ref('')
 const po      = ref('')
 const note    = ref('')
@@ -141,10 +143,19 @@ const input = 'width:100%;padding:12px;border:1px solid #cbd5e0;border-radius:6p
                 <strong>Payment: on account</strong><br />
                 {{ view.payment.terms_name }}<template v-if="view.payment.due_date">. Your invoice will be due on {{ view.payment.due_date }}.</template>
               </template>
+              <template v-else-if="prepay === 'online_and_eft'">
+                <strong>Payment: pay online or by EFT</strong><br />
+                Your order is held until we receive payment. After you order you can pay online, or by EFT to:
+                <div style="margin-top:8px;white-space:pre-line">{{ view.payment.bank_details }}</div>
+              </template>
+              <template v-else-if="prepay === 'online'">
+                <strong>Payment: pay online</strong><br />
+                Your order is held until we receive payment. After you order you can pay online.
+              </template>
               <template v-else>
                 <strong>Payment: prepayment (EFT)</strong><br />
                 Your order is held until we receive payment.
-                <div v-if="view.payment.bank_details" style="margin-top:8px;white-space:pre-line">{{ view.payment.bank_details }}</div>
+                <div v-if="prepay === 'eft'" style="margin-top:8px;white-space:pre-line">{{ view.payment.bank_details }}</div>
                 <div v-else style="margin-top:8px">We will send you our bank details after you order.</div>
               </template>
               <div v-if="view.delivery" style="margin-top:10px">
