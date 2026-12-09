@@ -505,6 +505,10 @@ export interface ShippingCheckoutRatesResponse {
   rates:          ShippingCheckoutRate[]
   error:          string | null
   session_token:  string
+  // #159: set by Stratum when the store (Store Native) has no delivery option at all; see utils/deliveryAvailability.ts.
+  delivery_unavailable?: boolean
+  code?:          string
+  message?:       string
 }
 
 export async function selectShippingCheckoutRate(
