@@ -6,6 +6,7 @@ import { getAccountSession } from '~/server/utils/accountSession'
 import { reserveSupplierNetworkStock, SupplierNetworkReservationError } from '~/server/utils/supplierNetwork'
 import { randomUUID } from 'node:crypto'
 import { checkoutDeliveryRefusal } from '~/utils/deliveryAvailability'
+import { applyCartRate, priceToMinor, PRICE_MISMATCH_MESSAGE } from '~/utils/shippingChoice'
 
 export default defineEventHandler(async (event) => {
   const config   = useRuntimeConfig()
@@ -24,7 +25,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 503, statusMessage: 'WooCommerce not provisioned.' })
   }
 
-  const wcSession = getRawCookie(event, `wc-session-${tenantId}`) ?? undefined
+  let wcSession   = getRawCookie(event, `wc-session-${tenantId}`) ?? undefined
   const store     = createWcStoreClient(creds.url)
 
   // The shopper's delivery choice as Stratum kept it (any provider). Used for the #159 check just below and for the
@@ -33,10 +34,12 @@ export default defineEventHandler(async (event) => {
   const shippingSession = getRawCookie(event, `shipping-session-${tenantId}`)
   let externalRate: { provider: string; courier_name?: string | null; service_name: string; price: number } | null = null
   let hasStratumSelection = false
+  let nativeRate: { service_code: string; price: number } | null = null
   if (wooStoreId && shippingSession) {
     const sel = await fetchSelectedShippingCheckoutRate(config.stratumInternalUrl, wooStoreId, shippingSession, tenantId).catch(() => ({ rate: null }))
     hasStratumSelection = !!sel.rate
     if (sel.rate && sel.rate.provider !== 'woocommerce_native') externalRate = sel.rate as typeof externalRate
+    else if (sel.rate) nativeRate = sel.rate
   }
 
   // #159 safety net: no delivery choice = no order. A store with no delivery option gives the cart no rate to choose,
@@ -49,6 +52,31 @@ export default defineEventHandler(async (event) => {
       : null
     if (refusal) {
       throw createError({ statusCode: 409, statusMessage: refusal })
+    }
+  }
+
+  // #163: the order must carry the delivery price the shopper chose. The cart gets this order's address and that rate,
+  // then must count exactly that price; if it does not, or cannot be checked, nothing is ordered.
+  if (nativeRate) {
+    const keep = (session: string | null) => {
+      if (!session) return
+      wcSession = session
+      setRawCookie(event, `wc-session-${tenantId}`, session, { httpOnly: true, sameSite: 'lax', path: '/' })
+    }
+    const applied = await applyCartRate(nativeRate.service_code, {
+      setAddress: async () => {
+        const r = await store.updateCustomer({ shipping_address: body.shipping_address ?? body.billing_address }, wcSession)
+        keep(r.session)
+        return r.data
+      },
+      select: async (packageId, rateId) => {
+        const r = await store.selectShippingRate(packageId, rateId, wcSession)
+        keep(r.session)
+        return r.data
+      },
+    }).catch(() => null)
+    if (!applied || applied.priceMinor !== priceToMinor(nativeRate.price, applied.cart.totals.currency_minor_unit ?? 2)) {
+      throw createError({ statusCode: 409, statusMessage: PRICE_MISMATCH_MESSAGE })
     }
   }
 

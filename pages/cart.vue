@@ -2,6 +2,8 @@
 import type { ShippingCheckoutRate, ShippingCheckoutRatesResponse } from '~/server/utils/stratum'
 import { courierToShow } from '~/utils/shippingLabel'
 import { isDeliveryUnavailable, emptyRatesMessage } from '~/utils/deliveryAvailability'
+import { applyCartRate, countedPriceMinor, priceToMinor, RATE_NOT_APPLIED_MESSAGE, RATES_UNAVAILABLE_MESSAGE } from '~/utils/shippingChoice'
+import type { WcCart } from '~/server/utils/woocommerce'
 
 const {
   cart, cartLoading, cartLoaded, itemCount, fetchCart,
@@ -73,6 +75,9 @@ const shippingChecked = ref(false)
 const shippingRates   = ref<ShippingCheckoutRate[]>([])
 // #159: Stratum says the store has no delivery option at all (not just none for this address).
 const deliveryUnavailable = ref(false)
+// #163: why the delivery section has nothing counted (the rate lookup or applying the choice failed).
+const shippingError = ref('')
+let quoteSeq = 0
 
 const provinceOptions = computed(() => STATE_OPTIONS[quoteAddress.country] ?? null)
 watch(() => quoteAddress.country, () => { quoteAddress.state = '' })
@@ -109,8 +114,10 @@ let shippingDebounce: ReturnType<typeof setTimeout> | null = null
 
 async function fetchShippingRates() {
   if (!quoteAddressComplete() || itemCount.value === 0) return
+  const seq = ++quoteSeq
   shippingLoading.value = true
   shippingChecked.value = false
+  shippingError.value = ''
   try {
     const cartItems = (cart.value?.items ?? []).map(item => ({
       productId: item.id,
@@ -121,63 +128,96 @@ async function fetchShippingRates() {
     const result = await $fetch<ShippingCheckoutRatesResponse>('/api/cart/shipping-rates', {
       method: 'POST',
       body: {
-        shipping_address: {
-          first_name: 'Shopper',
-          last_name:  '',
-          address_1:  quoteAddress.address_1,
-          city:       quoteAddress.city,
-          state:      quoteAddress.state,
-          postcode:   quoteAddress.postcode,
-          country:    quoteAddress.country,
-        },
+        shipping_address: quoteShippingAddress(),
         cart_items: cartItems,
       },
     })
+    if (seq !== quoteSeq) return // a newer lookup is running
     shippingRates.value = result.rates ?? []
     deliveryUnavailable.value = isDeliveryUnavailable(result)
 
-    if (shippingRates.value.length === 1) {
-      await onSelectRate(shippingRates.value[0])
-    } else if (!shippingRates.value.some(r => selectedRate.value && rateKey(r) === rateKey(selectedRate.value))) {
-      selectRate(null)
-    }
+    // A single option, or the one chosen before, is applied again: the address or the cart may have changed since.
+    const previous = selectedRate.value
+    const target = shippingRates.value.length === 1
+      ? shippingRates.value[0]
+      : shippingRates.value.find(r => previous && rateKey(r) === rateKey(previous))
+    if (target) await onSelectRate(target)
+    else selectRate(null)
   } catch {
+    if (seq !== quoteSeq) return
     shippingRates.value = []
     deliveryUnavailable.value = false
+    shippingError.value = RATES_UNAVAILABLE_MESSAGE
     selectRate(null)
   } finally {
-    shippingChecked.value = true
-    shippingLoading.value = false
+    if (seq === quoteSeq) {
+      shippingChecked.value = true
+      shippingLoading.value = false
+    }
   }
 }
 
+function quoteShippingAddress() {
+  return {
+    first_name: 'Shopper',
+    last_name:  '',
+    address_1:  quoteAddress.address_1,
+    city:       quoteAddress.city,
+    state:      quoteAddress.state,
+    postcode:   quoteAddress.postcode,
+    country:    quoteAddress.country,
+  }
+}
+
+// A rate is only marked selected once it is counted (#163, utils/shippingChoice.ts).
 async function onSelectRate(rate: ShippingCheckoutRate) {
   shippingLoading.value = true
+  shippingError.value = ''
   try {
-    // Persisted server-side regardless of provider -- shipping-attach.post.ts
-    // (run after order creation) re-reads this for external providers.
-    await $fetch('/api/cart/shipping-select', { method: 'POST', body: { rate } }).catch(() => {})
-
-    // Only a woocommerce_native rate has a real WC package/rate behind it --
-    // apply it to the shopper's actual cart so WC's own totals already
-    // carry it. External providers (Courier Guy/Bob Go) have no WC rate to
-    // select; their cost is attached to the order after checkout instead.
-    if (rate.provider === 'woocommerce_native' && rate.package_id !== undefined) {
-      await $fetch('/api/cart/shipping-rate', {
-        method: 'POST',
-        body: { package_id: rate.package_id, rate_id: rate.service_code },
+    let chosen = rate
+    // Only a woocommerce_native rate has a real WC package/rate behind it: it is applied to the shopper's actual cart,
+    // which first needs the delivery address. External providers (Courier Guy/Bob Go) have no WC rate to select; their
+    // cost is attached to the order at checkout.
+    if (rate.provider === 'woocommerce_native') {
+      const applied = await applyCartRate<WcCart>(rate.service_code, {
+        setAddress: () => $fetch<WcCart>('/api/cart/shipping-address', { method: 'POST', body: { shipping_address: quoteShippingAddress() } }),
+        select: (package_id, rate_id) => $fetch<WcCart>('/api/cart/shipping-rate', { method: 'POST', body: { package_id, rate_id } }),
       })
       await fetchCart()
+      if (!applied) throw new Error('rate not counted')
+      // shown = counted: the cart's price for this rate is the one listed, kept and compared at checkout
+      chosen = { ...rate, price: applied.priceMinor / 10 ** (applied.cart.totals.currency_minor_unit ?? 2) }
+      shippingRates.value = shippingRates.value.map(r => rateKey(r) === rateKey(chosen) ? chosen : r)
     }
+
+    // Kept server-side for every provider: checkout reads it and refuses an order that would not carry this price.
+    await $fetch('/api/cart/shipping-select', { method: 'POST', body: { rate: chosen } })
 
     // quoteAddress is the shared useShippingQuote() singleton itself (not a
     // local copy) -- the v-model bindings above already mutate it in place,
     // so /checkout picks up the same values with no extra handoff step.
-    selectRate(rate)
+    selectRate(chosen)
+  } catch {
+    selectRate(null)
+    shippingError.value = RATE_NOT_APPLIED_MESSAGE
   } finally {
     shippingLoading.value = false
   }
 }
+
+// A changed quantity, item or coupon re-prices delivery (WooCommerce may drop or switch the chosen rate by itself).
+watch(
+  () => [
+    (cart.value?.items ?? []).map(i => `${i.key}:${i.quantity}`).join(','),
+    (cart.value?.coupons ?? []).map(c => c.code).join(','),
+  ].join('|'),
+  (now, before) => {
+    if (!before || before === '|' || now === before || !quoteAddressComplete()) return
+    if (shippingDebounce) clearTimeout(shippingDebounce)
+    shippingChecked.value = false
+    shippingDebounce = setTimeout(fetchShippingRates, 300)
+  }
+)
 
 watch(
   () => [quoteAddress.address_1, quoteAddress.city, quoteAddress.state, quoteAddress.postcode, quoteAddress.country],
@@ -188,14 +228,13 @@ watch(
   }
 )
 
-// Native rates already land in cart.totals.total_shipping (mutated in
-// onSelectRate() above); external providers never touch that cart, so their
-// price is shown from the local selection instead.
+// What delivery adds to the total: for a WooCommerce rate, only what the real cart counts (null = not counted, so
+// nothing is shown as chosen-and-paid-for); external providers never touch that cart, so their price is the selection's.
 const shippingDisplayMinor = computed(() => {
-  if (!selectedRate.value) return null
-  if (selectedRate.value.provider === 'woocommerce_native') return Number(cart.value?.totals.total_shipping ?? 0)
-  const minorUnit = cart.value?.totals.currency_minor_unit ?? 2
-  return Math.round(selectedRate.value.price * 10 ** minorUnit)
+  const rate = selectedRate.value
+  if (!rate) return null
+  if (rate.provider === 'woocommerce_native') return countedPriceMinor(cart.value, rate.service_code)
+  return priceToMinor(rate.price, cart.value?.totals.currency_minor_unit ?? 2)
 })
 
 // WooCommerce's Store API rejects the order at final submit with "Province
@@ -207,7 +246,7 @@ const shippingDisplayMinor = computed(() => {
 const provinceResolved = computed(() => !provinceOptions.value || !!quoteAddress.state)
 
 const shippingResolved = computed(() =>
-  !cartNeedsShipping.value || (shippingChecked.value && !!selectedRate.value && provinceResolved.value)
+  !cartNeedsShipping.value || (shippingChecked.value && !!selectedRate.value && !shippingLoading.value && shippingDisplayMinor.value !== null && provinceResolved.value)
 )
 
 const displayTotal = computed(() => {
@@ -357,6 +396,7 @@ useHead({ title: 'Your Cart' })
           <p style="margin:6px 0 0;font-size:11px;color:#a0aec0">Required at checkout -- pick it now so you're not asked again.</p>
         </div>
 
+        <p v-if="shippingError" role="alert" style="color:#c53030;font-size:13px;margin:0 0 10px">{{ shippingError }}</p>
         <div v-if="!quoteAddressComplete()" style="font-size:13px;color:#a0aec0">
           Enter your street address, city, postal code, and country above to see delivery options.
         </div>
@@ -369,7 +409,7 @@ useHead({ title: 'Your Cart' })
             <div class="rate-skeleton-bar" style="width:60px" />
           </div>
         </div>
-        <div v-else-if="shippingChecked && shippingRates.length === 0"
+        <div v-else-if="shippingChecked && shippingRates.length === 0 && !shippingError"
           style="background:#fff5f5;border:1px solid #fed7d7;border-radius:8px;padding:14px 16px;color:#c53030;font-size:13px">
           {{ emptyRatesMessage(deliveryUnavailable) }}
         </div>

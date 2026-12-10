@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { WcCheckoutPayload, WcOrder } from '~/server/utils/woocommerce'
 import { rateTitle } from '~/utils/shippingLabel'
+import { countedPriceMinor, priceToMinor } from '~/utils/shippingChoice'
 
 const { cart, cartLoading, cartLoaded, itemCount, fetchCart } = useCart()
 // The courier/rate choice is now made on /cart (before any contact/billing
@@ -29,7 +30,8 @@ onMounted(async () => {
   // that dropped the in-memory selection) with a cart that still needs a
   // courier choice -- bounce back to /cart rather than let placeOrder()
   // submit with no shipping resolved.
-  if (cartNeedsShipping.value && !selectedRate.value) {
+  // #163: nor with a choice the cart does not count -- /cart applies it again.
+  if (cartNeedsShipping.value && (!selectedRate.value || !shippingCounted.value)) {
     navigateTo('/cart')
   }
 
@@ -97,24 +99,21 @@ const provinceOptions = computed(() => STATE_OPTIONS[form.country] ?? null)
 // a woocommerce_native rate.
 const discountMinor = computed(() => parseFloat(cart.value?.totals.total_discount ?? '0') || 0)
 
-const shippingResolved = computed(() => !cartNeedsShipping.value || !!selectedRate.value)
+// #163: a WooCommerce rate counts only when the real cart charges it (utils/shippingChoice.ts).
+const shippingCounted = computed(() => {
+  const rate = selectedRate.value
+  if (!rate) return false
+  return rate.provider !== 'woocommerce_native' || countedPriceMinor(cart.value, rate.service_code) !== null
+})
+const shippingResolved = computed(() => !cartNeedsShipping.value || (!!selectedRate.value && shippingCounted.value))
 
-// Native rates already land in cart.totals.total_shipping (mutated on
-// /cart's onSelectRate()); external providers never touch that cart, so
-// their price is shown from the selection carried over from /cart instead.
-//
-// A quoted native rate can still show 0 in cart.totals.total_shipping (the
-// WooCommerce cart had no rate selected when this page loaded), so a quoted
-// price above 0 is shown instead of R0.00. The order itself is priced by the
-// server, so this only fixes what the shopper sees.
+// A WooCommerce rate shows what the real cart charges for it, never the quoted price in its place (#163). External
+// providers never touch that cart, so their price is shown from the selection carried over from /cart.
 const shippingMinor = computed(() => {
   const rate = selectedRate.value
   if (!rate) return 0
-  const minorUnit = cart.value?.totals.currency_minor_unit ?? 2
-  const quoted = Math.round((Number(rate.price) || 0) * 10 ** minorUnit)
-  if (rate.provider !== 'woocommerce_native') return quoted
-  const inCart = parseFloat(cart.value?.totals.total_shipping ?? '0') || 0
-  return inCart > 0 ? inCart : quoted
+  if (rate.provider === 'woocommerce_native') return countedPriceMinor(cart.value, rate.service_code) ?? 0
+  return priceToMinor(rate.price, cart.value?.totals.currency_minor_unit ?? 2)
 })
 
 const shippingDisplayPrice = computed(() => {
