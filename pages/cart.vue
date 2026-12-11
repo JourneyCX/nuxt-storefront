@@ -2,6 +2,7 @@
 import type { ShippingCheckoutRate, ShippingCheckoutRatesResponse } from '~/server/utils/stratum'
 import { courierToShow } from '~/utils/shippingLabel'
 import { isDeliveryUnavailable, emptyRatesMessage } from '~/utils/deliveryAvailability'
+import { isCollectionRate, collectionInfo } from '~/utils/collection'
 import { applyCartRate, countedPriceMinor, priceToMinor, RATE_NOT_APPLIED_MESSAGE, RATES_UNAVAILABLE_MESSAGE } from '~/utils/shippingChoice'
 import type { WcCart } from '~/server/utils/woocommerce'
 
@@ -85,12 +86,14 @@ watch(() => quoteAddress.country, () => { quoteAddress.state = '' })
 function rateKey(rate: ShippingCheckoutRate) { return `${rate.provider}:${rate.service_code}` }
 
 function rateIcon(rate: ShippingCheckoutRate) {
+  if (isCollectionRate(rate)) return '🏬'
   if (rate.price === 0) return '🎁'
   if (rate.is_pickup_point) return '📦'
   if (rate.eta_days === 1) return '⚡'
   return '🚚'
 }
 function rateMeta(rate: ShippingCheckoutRate) {
+  if (isCollectionRate(rate)) return collectionInfo(rate)
   const parts: string[] = []
   const courier = courierToShow(rate)
   if (courier) parts.push(courier)
@@ -362,7 +365,7 @@ useHead({ title: 'Your Cart' })
 
         <div style="margin-bottom:16px">
           <label style="display:block;font-size:12px;font-weight:600;color:#4a5568;margin-bottom:6px">Street Address *</label>
-          <input v-model="quoteAddress.address_1" type="text" placeholder="29 Poplar Rd"
+          <input v-model="quoteAddress.address_1" type="text" placeholder="Street address" autocomplete="shipping street-address"
             style="width:100%;padding:9px 10px;border:1px solid #e2e8f0;border-radius:6px;font-size:13px;box-sizing:border-box" />
         </div>
         <!-- sb-grid (assets/css/responsive.css) stacks City/Postal Code/Country
@@ -370,12 +373,12 @@ useHead({ title: 'Your Cart' })
         <div class="sb-grid" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px">
           <div>
             <label style="display:block;font-size:12px;font-weight:600;color:#4a5568;margin-bottom:6px">City *</label>
-            <input v-model="quoteAddress.city" type="text" placeholder="Cape Town"
+            <input v-model="quoteAddress.city" type="text" placeholder="City" autocomplete="shipping address-level2"
               style="width:100%;padding:9px 10px;border:1px solid #e2e8f0;border-radius:6px;font-size:13px;box-sizing:border-box" />
           </div>
           <div>
             <label style="display:block;font-size:12px;font-weight:600;color:#4a5568;margin-bottom:6px">Postal Code *</label>
-            <input v-model="quoteAddress.postcode" type="text" placeholder="8001"
+            <input v-model="quoteAddress.postcode" type="text" placeholder="Postal code" autocomplete="shipping postal-code"
               style="width:100%;padding:9px 10px;border:1px solid #e2e8f0;border-radius:6px;font-size:13px;box-sizing:border-box" />
           </div>
           <div>
@@ -426,7 +429,7 @@ useHead({ title: 'Your Cart' })
                 <span style="font-weight:600;font-size:14px;color:#1a202c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
                   {{ rateIcon(rate) }} {{ rate.service_name }}
                 </span>
-                <span v-if="rateMeta(rate)" style="font-size:12px;color:#718096;margin-top:2px">{{ rateMeta(rate) }}</span>
+                <span v-if="rateMeta(rate)" style="font-size:12px;color:#718096;margin-top:2px;white-space:pre-line">{{ rateMeta(rate) }}</span>
               </span>
             </span>
             <span style="margin-left:12px;white-space:nowrap">
@@ -446,6 +449,7 @@ useHead({ title: 'Your Cart' })
         <div v-if="cartNeedsShipping" style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:14px;color:#4a5568">
           <span>Delivery</span>
           <span v-if="!selectedRate">Select an option above</span>
+          <span v-else-if="isCollectionRate(selectedRate)">{{ selectedRate.service_name }} — Free</span>
           <span v-else>{{ formatPrice(shippingDisplayMinor, cart.totals.currency_symbol, cart.totals.currency_minor_unit) }}</span>
         </div>
         <div style="display:flex;justify-content:space-between;margin-bottom:20px">

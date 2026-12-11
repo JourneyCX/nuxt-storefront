@@ -57,7 +57,7 @@ watch(
 
     <div style="margin-bottom:12px">
       <label style="display:block;font-size:12px;font-weight:600;color:#4a5568;margin-bottom:6px">Street Address</label>
-      <input v-model="address.street" type="text" placeholder="29 Poplar Rd"
+      <input v-model="address.street" type="text" placeholder="Street address"
         style="width:100%;padding:9px 10px;border:1px solid #e2e8f0;border-radius:6px;font-size:13px;box-sizing:border-box" />
     </div>
     <!-- sb-grid (assets/css/responsive.css) stacks City/Postal Code/Country to
@@ -65,12 +65,12 @@ watch(
     <div class="sb-grid" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px">
       <div>
         <label style="display:block;font-size:12px;font-weight:600;color:#4a5568;margin-bottom:6px">City</label>
-        <input v-model="address.city" type="text" placeholder="Cape Town"
+        <input v-model="address.city" type="text" placeholder="City"
           style="width:100%;padding:9px 10px;border:1px solid #e2e8f0;border-radius:6px;font-size:13px;box-sizing:border-box" />
       </div>
       <div>
         <label style="display:block;font-size:12px;font-weight:600;color:#4a5568;margin-bottom:6px">Postal Code</label>
-        <input v-model="address.postal_code" type="text" placeholder="8001"
+        <input v-model="address.postal_code" type="text" placeholder="Postal code"
           style="width:100%;padding:9px 10px;border:1px solid #e2e8f0;border-radius:6px;font-size:13px;box-sizing:border-box" />
       </div>
       <div>
