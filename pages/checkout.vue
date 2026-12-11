@@ -129,7 +129,7 @@ const cartSubtotal = computed(() => {
 
 // Total = products subtotal − discount + shipping. The real, authoritative
 // total is still confirmed by placeOrder()'s order.total after
-// shipping-attach.post.ts patches the actual WC order for external providers.
+// courier (external) options are switched off (#167, utils/deliveryPricing.ts).
 const displayTotal = computed(() => {
   const base = cartSubtotal.value - discountMinor.value
   if (!cartNeedsShipping.value || !selectedRate.value) return String(base)

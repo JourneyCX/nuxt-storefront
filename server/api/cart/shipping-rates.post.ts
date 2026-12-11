@@ -1,6 +1,7 @@
 import { getRawCookie, setRawCookie, getRawBody } from '~/server/utils/http-compat'
 import type { WcAddress } from '~/server/utils/woocommerce'
 import type { ShippingCheckoutRatesResponse } from '~/server/utils/stratum'
+import { isServerPriced } from '~/utils/deliveryPricing'
 
 interface CartItemInput { productId: number; quantity: number; unitPrice?: number }
 
@@ -68,5 +69,6 @@ export default defineEventHandler(async (event) => {
     setRawCookie(event, sessionCookieName, result.session_token, { httpOnly: true, sameSite: 'lax', path: '/' })
   }
 
-  return result
+  // #167: courier options are not offered while the server cannot price them.
+  return { ...result, rates: (result.rates ?? []).filter(isServerPriced) }
 })

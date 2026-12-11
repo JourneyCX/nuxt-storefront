@@ -108,13 +108,12 @@ test('SC-11 checkout page: no quoted price in place of a counted one; an uncount
   assert.match(vue, /!selectedRate\.value \|\| !shippingCounted\.value/)
 })
 
-test('SC-12 checkout handler: a different price is refused before anything is reserved or created', () => {
+test('SC-12 checkout handler: an option the cart does not count is refused before anything is reserved or created', () => {
   const src = read('server/api/cart/checkout.post.ts')
-  const apply = src.indexOf('applyCartRate(nativeRate.service_code')
-  const refuse = src.indexOf('statusMessage: PRICE_MISMATCH_MESSAGE')
+  const apply = src.indexOf('applyCartRate(chosenRateId')
+  const refuse = src.indexOf('statusMessage: RATE_NOT_APPLIED_MESSAGE')
   assert.ok(apply > 0 && refuse > apply)
   assert.ok(refuse < src.indexOf('reserveSupplierNetworkStock('))
   assert.ok(refuse < src.indexOf('await store.checkout('))
-  assert.match(src, /applied\.priceMinor !== priceToMinor\(nativeRate\.price/)
-  assert.match(src, /\}\)\.catch\(\(\) => null\)\s+if \(!applied \|\|/, 'cannot be checked = refused')
+  assert.match(src, /\}\)\.catch\(\(\) => null\)\s+if \(!applied\)/, 'cannot be checked = refused')
 })

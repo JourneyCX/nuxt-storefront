@@ -1,6 +1,7 @@
 import { getRawCookie, getRawBody } from '~/server/utils/http-compat'
 import { selectShippingCheckoutRate } from '~/server/utils/stratum'
 import type { ShippingCheckoutRate }  from '~/server/utils/stratum'
+import { isServerPriced, COURIER_OFF_MESSAGE } from '~/utils/deliveryPricing'
 
 // Persists the shopper's chosen Shipping_checkout rate (works for all
 // providers -- The Courier Guy, Bob Go, WooCommerce-native alike). Separate
@@ -15,6 +16,9 @@ export default defineEventHandler(async (event) => {
 
   if (!body?.rate) {
     throw createError({ statusCode: 400, statusMessage: 'rate is required.' })
+  }
+  if (!isServerPriced(body.rate)) {
+    throw createError({ statusCode: 409, statusMessage: COURIER_OFF_MESSAGE })
   }
   if (!wooStoreId) {
     throw createError({ statusCode: 503, statusMessage: 'Shipping provider not resolvable for this store.' })

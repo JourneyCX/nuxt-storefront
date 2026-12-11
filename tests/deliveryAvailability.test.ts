@@ -80,14 +80,14 @@ test('DA-11 checkout handler refuses with 409 before the Supplier Network reserv
   assert.ok(refuse < reserve, 'refused before any reservation')
   assert.ok(refuse < checkout, 'refused before WooCommerce creates the order')
   assert.match(src, /if \(!hasStratumSelection\) \{/)
-  assert.match(src, /hasStratumSelection = !!sel\.rate/)
+  assert.match(src, /hasStratumSelection = true/)
 })
 
-test('DA-12 F12 still sees the external rate (selection lookup moved, not lost)', () => {
+test('DA-12 the selection is looked up once, and a courier choice is not ordered (#167)', () => {
   const src = read('server/api/cart/checkout.post.ts')
   assert.equal((src.match(/fetchSelectedShippingCheckoutRate\(/g) ?? []).length, 1)
-  assert.match(src, /if \(sel\.rate && sel\.rate\.provider !== 'woocommerce_native'\) externalRate = sel\.rate/)
-  assert.match(src, /externalRate \? \{ 'X-Stratum-Shipping-Pending': '1' \} : undefined/)
+  assert.match(src, /if \(!isServerPriced\(sel\.rate\)\) \{\s+throw createError/)
+  assert.doesNotMatch(src, /sel\.rate\.price|attachOrderShippingLine/)
 })
 
 test('DA-13 the rates response type carries Stratum\'s flag', () => {

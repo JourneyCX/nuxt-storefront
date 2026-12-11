@@ -8,7 +8,6 @@
 
 export const RATE_NOT_APPLIED_MESSAGE = 'We could not add this delivery option to your total. Please choose it again, or check your delivery address.'
 export const RATES_UNAVAILABLE_MESSAGE = "We couldn't get delivery options just now. Please try again in a few minutes."
-export const PRICE_MISMATCH_MESSAGE = 'The delivery price on your order does not match the option you chose. Please go back to your cart and choose delivery again. Nothing was ordered or charged.'
 
 export interface CartLike {
   shipping_rates?: { package_id: number; shipping_rates?: { rate_id: string; price: string; selected?: boolean }[] }[] | null
