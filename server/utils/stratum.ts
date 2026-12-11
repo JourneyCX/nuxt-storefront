@@ -499,6 +499,9 @@ export interface ShippingCheckoutRate {
   // correct without any extra order-attach step. External providers have no
   // WC package/rate to select against.
   package_id?:     number
+  // #164: "Collect from us" (utils/collection.ts).
+  is_collection?:   boolean
+  collection_info?: string | null
 }
 
 export interface ShippingCheckoutRatesResponse {

@@ -1,4 +1,4 @@
-import { createWcClient, createWcStoreClient, attachOrderCustomer, attachOrderLineItemsMeta, attachOrderShippingLine, cancelOrderAndReleaseHold, getSupplierNetworkMerchantProductId } from '~/server/utils/woocommerce'
+import { createWcClient, createWcStoreClient, attachOrderCustomer, attachOrderLineItemsMeta, getSupplierNetworkMerchantProductId } from '~/server/utils/woocommerce'
 import { fetchWooCredentials, fetchSelectedShippingCheckoutRate }  from '~/server/utils/stratum'
 import type { WcCheckoutPayload } from '~/server/utils/woocommerce'
 import { getRawCookie, setRawCookie, deleteRawCookie, getRawBody } from '~/server/utils/http-compat'
@@ -6,6 +6,8 @@ import { getAccountSession } from '~/server/utils/accountSession'
 import { reserveSupplierNetworkStock, SupplierNetworkReservationError } from '~/server/utils/supplierNetwork'
 import { randomUUID } from 'node:crypto'
 import { checkoutDeliveryRefusal } from '~/utils/deliveryAvailability'
+import { applyCartRate, RATE_NOT_APPLIED_MESSAGE } from '~/utils/shippingChoice'
+import { isServerPriced, COURIER_OFF_MESSAGE } from '~/utils/deliveryPricing'
 
 export default defineEventHandler(async (event) => {
   const config   = useRuntimeConfig()
@@ -24,19 +26,24 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 503, statusMessage: 'WooCommerce not provisioned.' })
   }
 
-  const wcSession = getRawCookie(event, `wc-session-${tenantId}`) ?? undefined
+  let wcSession   = getRawCookie(event, `wc-session-${tenantId}`) ?? undefined
   const store     = createWcStoreClient(creds.url)
 
-  // The shopper's delivery choice as Stratum kept it (any provider). Used for the #159 check just below and for the
-  // F12 external-rate handling further down.
+  // The shopper's delivery choice as Stratum kept it. Only WHICH option was chosen is used: the price kept with it came
+  // from the browser and is never read (#167, utils/deliveryPricing.ts).
   const wooStoreId      = event.context.wooStoreId as number | null
   const shippingSession = getRawCookie(event, `shipping-session-${tenantId}`)
-  let externalRate: { provider: string; courier_name?: string | null; service_name: string; price: number } | null = null
   let hasStratumSelection = false
+  let chosenRateId: string | null = null
   if (wooStoreId && shippingSession) {
     const sel = await fetchSelectedShippingCheckoutRate(config.stratumInternalUrl, wooStoreId, shippingSession, tenantId).catch(() => ({ rate: null }))
-    hasStratumSelection = !!sel.rate
-    if (sel.rate && sel.rate.provider !== 'woocommerce_native') externalRate = sel.rate as typeof externalRate
+    if (sel.rate) {
+      if (!isServerPriced(sel.rate)) {
+        throw createError({ statusCode: 409, statusMessage: COURIER_OFF_MESSAGE })
+      }
+      hasStratumSelection = true
+      chosenRateId = sel.rate.service_code
+    }
   }
 
   // #159 safety net: no delivery choice = no order. A store with no delivery option gives the cart no rate to choose,
@@ -49,6 +56,31 @@ export default defineEventHandler(async (event) => {
       : null
     if (refusal) {
       throw createError({ statusCode: 409, statusMessage: refusal })
+    }
+  }
+
+  // #163/#167: the order must carry the option the shopper chose, at WooCommerce's own price for it. The cart gets this
+  // order's address and that option, and must then count it; if it does not, or cannot be checked, nothing is ordered.
+  if (chosenRateId) {
+    const keep = (session: string | null) => {
+      if (!session) return
+      wcSession = session
+      setRawCookie(event, `wc-session-${tenantId}`, session, { httpOnly: true, sameSite: 'lax', path: '/' })
+    }
+    const applied = await applyCartRate(chosenRateId, {
+      setAddress: async () => {
+        const r = await store.updateCustomer({ shipping_address: body.shipping_address ?? body.billing_address }, wcSession)
+        keep(r.session)
+        return r.data
+      },
+      select: async (packageId, rateId) => {
+        const r = await store.selectShippingRate(packageId, rateId, wcSession)
+        keep(r.session)
+        return r.data
+      },
+    }).catch(() => null)
+    if (!applied) {
+      throw createError({ statusCode: 409, statusMessage: RATE_NOT_APPLIED_MESSAGE })
     }
   }
 
@@ -154,29 +186,9 @@ export default defineEventHandler(async (event) => {
   // Nitro's error response across the real browser->server HTTP boundary
   // (only statusCode/statusMessage/message/url do), so statusMessage is the
   // only field this can rely on; placeOrder()'s catch reads it accordingly.
-  // F12 (2026-10-15): an EXTERNAL shipping rate (Bob Go / Courier Guy) is not a WooCommerce rate, so WooCommerce creates the
-  // order with its own native rate and the real courier price has to be written onto the order afterwards. Stratum imports an
-  // order from the plugin's first event, so that event must not fire until the final shipping is on the order. We therefore
-  // (1) look up the persisted selection BEFORE checkout and tell the plugin to hold the order event
-  // (X-Stratum-Shipping-Pending), (2) attach the rate on the server, in this request, and verify it, writing the hold release
-  // in the same save, and (3) only then return -- so PayFast is opened (redirect_url) only after the attach succeeded.
-  // If the attach fails the order is cancelled and the shopper is told; nothing is charged at a total they were not shown.
-  // (The selection itself is looked up above, before the Supplier Network reservation, for the #159 delivery check.)
-  let expectedTotal: string | null = null
-  if (externalRate) {
-    // The total the shopper was shown: cart total with WooCommerce's native shipping swapped for the courier price.
-    try {
-      const { data: c } = await store.getCart(wcSession)
-      const t     = c.totals as unknown as Record<string, string | number>
-      const minor = Number(t.currency_minor_unit ?? 2)
-      const sum   = parseInt(String(t.total_price), 10) - parseInt(String(t.total_shipping ?? 0), 10) - parseInt(String(t.total_shipping_tax ?? 0), 10) + Math.round(externalRate.price * 10 ** minor)
-      expectedTotal = (sum / 10 ** minor).toFixed(minor)
-    } catch { /* the expected total is only a cross-check; its absence never blocks an order */ }
-  }
-
   let checkoutResult: Awaited<ReturnType<typeof store.checkout>>
   try {
-    checkoutResult = await store.checkout(body, wcSession, externalRate ? { 'X-Stratum-Shipping-Pending': '1' } : undefined)
+    checkoutResult = await store.checkout(body, wcSession)
   } catch (err: unknown) {
     const e = err as { statusCode?: number; data?: { message?: string } }
     const message = e?.data?.message ?? 'Checkout failed. Please check your details and try again.'
@@ -188,35 +200,11 @@ export default defineEventHandler(async (event) => {
   deleteRawCookie(event, `wc-session-${tenantId}`)
   if (session) setRawCookie(event, `wc-session-${tenantId}`, session, { httpOnly: true, sameSite: 'lax', path: '/' })
 
-  if (externalRate && data?.order_id) {
-    const methodId = `external_${externalRate.provider}`
-    const title    = `${externalRate.courier_name ?? externalRate.provider} - ${externalRate.service_name}`
-    // The release (stratum_hold_until = 0) rides in the SAME save as the shipping line, so the plugin posts one event with the
-    // final total. stratum_expected_total is the figure the shopper saw; Stratum cross-checks it at import.
-    const meta = [{ key: 'stratum_hold_until', value: '0' }, ...(expectedTotal ? [{ key: 'stratum_expected_total', value: expectedTotal }] : [])]
-    let attached = false
-    for (let attempt = 0; attempt < 2 && !attached; attempt++) {
-      try {
-        const upd  = await attachOrderShippingLine(creds.url, creds.key, creds.secret, data.order_id, methodId, title, externalRate.price, meta)
-        const line = (upd.shipping_lines ?? []).find(l => l.method_id === methodId)
-        attached   = !!line && Math.abs(parseFloat(line.total) - externalRate.price) < 0.005
-      } catch (e) {
-        console.error('[checkout] shipping attach attempt', attempt + 1, 'failed for order', data.order_id, e)
-      }
-    }
-    if (!attached) {
-      console.error('[checkout] F12: external shipping could not be attached to order', data.order_id, '-- cancelling it')
-      await cancelOrderAndReleaseHold(creds.url, creds.key, creds.secret, data.order_id)
-        .catch(e => console.error('[checkout] F12: cancel failed for order', data.order_id, '(the plugin hold expires by itself)', e))
-      throw createError({ statusCode: 502, statusMessage: 'We could not confirm the delivery cost for your order, so it was not placed and nothing was charged. Your basket was cleared; please add your items again and try once more.' })
-    }
-  }
-
   // The Store API checkout call above has no idea about this app's own
   // account-session cookie -- it only knows its own anonymous cart-token
   // session, so every order comes back customer_id: 0 regardless of whether
   // the shopper is logged in. Patch it in here, server-side (not left to a
-  // client-triggered follow-up call, unlike shipping-attach.post.ts, so a
+  // client-triggered follow-up call, so a
   // dropped request can't silently leave a logged-in shopper's order
   // unattributed) whenever an account session is present. Best-effort: a
   // failure here must never fail the order itself, which has already been

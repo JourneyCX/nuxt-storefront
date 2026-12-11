@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import type { WcCheckoutPayload, WcOrder } from '~/server/utils/woocommerce'
 import { rateTitle } from '~/utils/shippingLabel'
+import { countedPriceMinor, priceToMinor } from '~/utils/shippingChoice'
+import { orderAddresses, addressComplete } from '~/utils/checkoutAddress'
+import { isCollectionRate, collectionInfo, codDescription } from '~/utils/collection'
 
 const { cart, cartLoading, cartLoaded, itemCount, fetchCart } = useCart()
 // The courier/rate choice is now made on /cart (before any contact/billing
@@ -29,18 +32,14 @@ onMounted(async () => {
   // that dropped the in-memory selection) with a cart that still needs a
   // courier choice -- bounce back to /cart rather than let placeOrder()
   // submit with no shipping resolved.
-  if (cartNeedsShipping.value && !selectedRate.value) {
+  // #163: nor with a choice the cart does not count -- /cart applies it again.
+  // Nor without the cart's address: it is the order's address, and this page cannot type one.
+  if (cartNeedsShipping.value && (!selectedRate.value || !shippingCounted.value || !addressComplete(quoteAddress))) {
     navigateTo('/cart')
   }
 
-  // Prefill from a logged-in shopper's saved address -- only the fields this
-  // page's own form owns (first_name/last_name/email/phone/address_1).
-  // city/state/postcode/country are deliberately NOT touched here: they come
-  // from quoteAddress (the /cart page's shipping-rate quote) and editing them
-  // post-quote would desync the displayed total from what the courier
-  // actually charges, same reason they're read-only for a returning /cart
-  // visit generally (see the comment on `form` below). Shopper can still
-  // edit any of the prefilled fields before submitting.
+  // Prefill from a logged-in shopper's account: who is ordering, and their saved billing address (shown, editable). The
+  // delivery address is only ever the one given on /cart (#163, utils/checkoutAddress.ts).
   await fetchAccount()
   if (account.value?.billing) {
     const b = account.value.billing
@@ -48,7 +47,10 @@ onMounted(async () => {
     form.last_name  = b.last_name  || form.last_name
     form.email      = account.value.email || form.email
     form.phone      = b.phone      || form.phone
-    form.address_1  = b.address_1  || form.address_1
+    if (b.address_1) {
+      Object.assign(billing, { address_1: b.address_1, city: b.city ?? '', state: b.state ?? '', postcode: b.postcode ?? '', country: b.country || billing.country })
+      billingSame.value = false
+    }
   }
 })
 
@@ -72,49 +74,42 @@ const orderCurrencySymbol = ref('')
 const loading = ref(false)
 const error   = ref('')
 
-// city/state/postcode/country come pre-filled from the /cart page's
-// quoteAddress (already used to fetch the selected courier rate) and are
-// shown read-only below -- editing them here without re-quoting would
-// silently desync the displayed total from what the courier actually
-// charges, so a shopper who wants a different delivery address goes back to
-// /cart instead (see the redirect guard above and Edit link in the template).
+// The delivery address is the one given on /cart, already used to price delivery, and is shown read-only below (see
+// the redirect guard above and the Change link). The billing address is its own, the same unless the shopper unticks it.
 const form = reactive({
   first_name: '',
   last_name:  '',
   email:      '',
   phone:      '',
-  address_1:  '',
-  city:       quoteAddress.city,
-  state:      quoteAddress.state,
-  postcode:   quoteAddress.postcode,
-  country:    quoteAddress.country,
 })
 
-const provinceOptions = computed(() => STATE_OPTIONS[form.country] ?? null)
+const billingSame = ref(true)
+const billing = reactive({ address_1: '', city: '', state: '', postcode: '', country: quoteAddress.country })
+const billingProvinceOptions = computed(() => STATE_OPTIONS[billing.country] ?? null)
+const billingComplete = computed(() => billingSame.value || (addressComplete(billing) && (!billingProvinceOptions.value || !!billing.state)))
+const provinceOptions = computed(() => STATE_OPTIONS[quoteAddress.country] ?? null)
+const collecting = computed(() => isCollectionRate(selectedRate.value))
 
 // Discount/coupon amounts were already applied to the real cart on /cart --
 // cart.totals below already reflects them, same as total_shipping does for
 // a woocommerce_native rate.
 const discountMinor = computed(() => parseFloat(cart.value?.totals.total_discount ?? '0') || 0)
 
-const shippingResolved = computed(() => !cartNeedsShipping.value || !!selectedRate.value)
+// #163: a WooCommerce rate counts only when the real cart charges it (utils/shippingChoice.ts).
+const shippingCounted = computed(() => {
+  const rate = selectedRate.value
+  if (!rate) return false
+  return rate.provider !== 'woocommerce_native' || countedPriceMinor(cart.value, rate.service_code) !== null
+})
+const shippingResolved = computed(() => !cartNeedsShipping.value || (!!selectedRate.value && shippingCounted.value))
 
-// Native rates already land in cart.totals.total_shipping (mutated on
-// /cart's onSelectRate()); external providers never touch that cart, so
-// their price is shown from the selection carried over from /cart instead.
-//
-// A quoted native rate can still show 0 in cart.totals.total_shipping (the
-// WooCommerce cart had no rate selected when this page loaded), so a quoted
-// price above 0 is shown instead of R0.00. The order itself is priced by the
-// server, so this only fixes what the shopper sees.
+// A WooCommerce rate shows what the real cart charges for it, never the quoted price in its place (#163). External
+// providers never touch that cart, so their price is shown from the selection carried over from /cart.
 const shippingMinor = computed(() => {
   const rate = selectedRate.value
   if (!rate) return 0
-  const minorUnit = cart.value?.totals.currency_minor_unit ?? 2
-  const quoted = Math.round((Number(rate.price) || 0) * 10 ** minorUnit)
-  if (rate.provider !== 'woocommerce_native') return quoted
-  const inCart = parseFloat(cart.value?.totals.total_shipping ?? '0') || 0
-  return inCart > 0 ? inCart : quoted
+  if (rate.provider === 'woocommerce_native') return countedPriceMinor(cart.value, rate.service_code) ?? 0
+  return priceToMinor(rate.price, cart.value?.totals.currency_minor_unit ?? 2)
 })
 
 const shippingDisplayPrice = computed(() => {
@@ -134,7 +129,7 @@ const cartSubtotal = computed(() => {
 
 // Total = products subtotal − discount + shipping. The real, authoritative
 // total is still confirmed by placeOrder()'s order.total after
-// shipping-attach.post.ts patches the actual WC order for external providers.
+// courier (external) options are switched off (#167, utils/deliveryPricing.ts).
 const displayTotal = computed(() => {
   const base = cartSubtotal.value - discountMinor.value
   if (!cartNeedsShipping.value || !selectedRate.value) return String(base)
@@ -151,7 +146,7 @@ const displayTotal = computed(() => {
 const paymentMethodMeta: Record<string, { label: string; description: string }> = {
   cod: {
     label: 'Cash on Delivery',
-    description: 'Pay when your order is delivered. Additional delivery fees may apply.',
+    description: 'Pay in cash when your order is delivered.', // codDescription() words it for a collection
   },
   payfast: {
     label: 'Card / EFT (PayFast)',
@@ -176,8 +171,7 @@ watch(availablePaymentMethods, (methods) => {
 // provinceResolved there), so this is a safety net, not the primary gate.
 const canSubmit = computed(() =>
   form.first_name && form.last_name && form.email &&
-  form.address_1  &&
-  // city/state/postcode/country only ever get populated (from quoteAddress,
+  // the address only ever gets populated (quoteAddress,
   // via /cart's delivery step) when cartNeedsShipping is true -- /cart's own
   // Delivery Options section is gated on that same flag, so a cart WC
   // reports as not needing shipping (e.g. no shipping zones configured at
@@ -186,7 +180,8 @@ const canSubmit = computed(() =>
   // regardless of the product itself needing shipping) never gets asked for
   // them, so requiring them unconditionally here permanently disabled Place
   // Order for any such cart.
-  (!cartNeedsShipping.value || (form.city && (!provinceOptions.value || form.state) && form.postcode && form.country)) &&
+  (!cartNeedsShipping.value || (addressComplete(quoteAddress) && (!provinceOptions.value || quoteAddress.state))) &&
+  billingComplete.value &&
   (cart.value?.items_count ?? 0) > 0 &&
   shippingResolved.value
 )
@@ -202,26 +197,7 @@ async function placeOrder() {
   error.value   = ''
   try {
     const payload: WcCheckoutPayload = {
-      billing_address: {
-        first_name: form.first_name,
-        last_name:  form.last_name,
-        email:      form.email,
-        phone:      form.phone,
-        address_1:  form.address_1,
-        city:       form.city,
-        state:      form.state,
-        postcode:   form.postcode,
-        country:    form.country,
-      },
-      shipping_address: {
-        first_name: form.first_name,
-        last_name:  form.last_name,
-        address_1:  form.address_1,
-        city:       form.city,
-        state:      form.state,
-        postcode:   form.postcode,
-        country:    form.country,
-      },
+      ...orderAddresses(form, quoteAddress, billingSame.value ? null : billing),
       payment_method: selectedPaymentMethod.value,
     }
     // Captured before fetchCart() below empties the cart -- OrderConfirmation
@@ -330,7 +306,7 @@ useHead({ title: 'Checkout' })
 
       <!-- Billing form -->
       <div>
-        <h2 style="font-size:18px;font-weight:600;color:#2d3748;margin:0 0 20px">Billing &amp; Shipping Details</h2>
+        <h2 style="font-size:18px;font-weight:600;color:#2d3748;margin:0 0 20px">Your details</h2>
 
         <!-- sb-grid stacks First/Last Name to 1 column on mobile -->
         <div class="sb-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px">
@@ -366,38 +342,77 @@ useHead({ title: 'Checkout' })
           </div>
         </div>
 
-        <div style="margin-bottom:16px">
-          <label style="display:block;font-size:13px;font-weight:600;color:#4a5568;margin-bottom:6px">
-            Street Address <span style="color:#e53e3e">*</span>
-          </label>
-          <input v-model="form.address_1" type="text" placeholder="123 Main Road"
-            style="width:100%;padding:10px 12px;border:1px solid #e2e8f0;border-radius:6px;font-size:14px;box-sizing:border-box" />
-        </div>
-
-        <div v-if="cartNeedsShipping" style="margin-bottom:28px">
+        <div v-if="cartNeedsShipping" style="margin-bottom:20px">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-            <label style="font-size:13px;font-weight:600;color:#4a5568">Delivery Address</label>
+            <h3 style="font-size:15px;font-weight:600;color:#2d3748;margin:0">{{ collecting ? 'Your address' : 'Delivery address' }}</h3>
             <a href="/cart" style="font-size:12px;color:#3182ce;text-decoration:none">Change</a>
           </div>
           <div style="background:#f7f8fa;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;font-size:14px;color:#2d3748">
-            {{ form.city }}{{ form.state ? `, ${provinceOptions?.[form.state] ?? form.state}` : '' }}, {{ form.postcode }}, {{ COUNTRY_OPTIONS.find(c => c.code === form.country)?.label ?? form.country }}
+            <div>{{ quoteAddress.address_1 }}</div>
+            <div>{{ quoteAddress.city }}</div>
+            <div v-if="quoteAddress.state">{{ provinceOptions?.[quoteAddress.state] ?? quoteAddress.state }}</div>
+            <div>{{ quoteAddress.postcode }}</div>
+            <div>{{ COUNTRY_OPTIONS.find(c => c.code === quoteAddress.country)?.label ?? quoteAddress.country }}</div>
           </div>
-          <p style="margin:6px 0 0;font-size:12px;color:#a0aec0">
-            Set on the Cart page, used to quote your delivery option below. Go back to Cart to change it.
-          </p>
+        </div>
+
+        <div style="margin-bottom:28px">
+          <h3 style="font-size:15px;font-weight:600;color:#2d3748;margin:0 0 10px">Billing address</h3>
+          <label style="display:flex;align-items:center;gap:8px;font-size:14px;color:#2d3748;cursor:pointer;margin-bottom:12px">
+            <input v-model="billingSame" type="checkbox" style="width:16px;height:16px;accent-color:#3182ce" />
+            Same as the delivery address
+          </label>
+          <template v-if="!billingSame">
+            <div style="margin-bottom:12px">
+              <label style="display:block;font-size:13px;font-weight:600;color:#4a5568;margin-bottom:6px">Street address <span style="color:#e53e3e">*</span></label>
+              <input v-model="billing.address_1" type="text" placeholder="Street address" autocomplete="billing street-address"
+                style="width:100%;padding:10px 12px;border:1px solid #e2e8f0;border-radius:6px;font-size:14px;box-sizing:border-box" />
+            </div>
+            <div class="sb-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:12px">
+              <div>
+                <label style="display:block;font-size:13px;font-weight:600;color:#4a5568;margin-bottom:6px">City <span style="color:#e53e3e">*</span></label>
+                <input v-model="billing.city" type="text" placeholder="City" autocomplete="billing address-level2"
+                  style="width:100%;padding:10px 12px;border:1px solid #e2e8f0;border-radius:6px;font-size:14px;box-sizing:border-box" />
+              </div>
+              <div>
+                <label style="display:block;font-size:13px;font-weight:600;color:#4a5568;margin-bottom:6px">Postal code <span style="color:#e53e3e">*</span></label>
+                <input v-model="billing.postcode" type="text" placeholder="Postal code" autocomplete="billing postal-code"
+                  style="width:100%;padding:10px 12px;border:1px solid #e2e8f0;border-radius:6px;font-size:14px;box-sizing:border-box" />
+              </div>
+              <div>
+                <label style="display:block;font-size:13px;font-weight:600;color:#4a5568;margin-bottom:6px">Country <span style="color:#e53e3e">*</span></label>
+                <select v-model="billing.country" @change="billing.state = ''"
+                  style="width:100%;padding:10px 12px;border:1px solid #e2e8f0;border-radius:6px;font-size:14px;box-sizing:border-box">
+                  <option v-for="c in COUNTRY_OPTIONS" :key="c.code" :value="c.code">{{ c.label }}</option>
+                </select>
+              </div>
+              <div v-if="billingProvinceOptions">
+                <label style="display:block;font-size:13px;font-weight:600;color:#4a5568;margin-bottom:6px">Province <span style="color:#e53e3e">*</span></label>
+                <select v-model="billing.state"
+                  style="width:100%;padding:10px 12px;border:1px solid #e2e8f0;border-radius:6px;font-size:14px;box-sizing:border-box">
+                  <option value="">Select province</option>
+                  <option v-for="(label, code) in billingProvinceOptions" :key="code" :value="code">{{ label }}</option>
+                </select>
+              </div>
+            </div>
+          </template>
         </div>
 
         <!-- Delivery (already chosen on /cart) -->
         <template v-if="cartNeedsShipping">
-          <h2 style="font-size:18px;font-weight:600;color:#2d3748;margin:0 0 16px">Delivery</h2>
+          <h2 style="font-size:18px;font-weight:600;color:#2d3748;margin:0 0 16px">{{ collecting ? 'Collection' : 'Delivery' }}</h2>
           <div v-if="selectedRate" style="display:flex;align-items:center;justify-content:space-between;border:1.5px solid #3182ce;background:#ebf4ff;border-radius:8px;padding:12px 16px;margin-bottom:24px">
             <span style="font-size:14px;color:#2d3748">
               {{ rateTitle(selectedRate) }}
               <span v-if="selectedRate.eta_days" style="color:#a0aec0">({{ selectedRate.eta_days }} day{{ selectedRate.eta_days === 1 ? '' : 's' }})</span>
             </span>
             <strong style="font-size:14px;color:#2d3748">
-              {{ formatPrice(shippingDisplayPrice, cart?.totals.currency_symbol ?? '') }}
+              {{ collecting ? 'Free' : formatPrice(shippingDisplayPrice, cart?.totals.currency_symbol ?? '') }}
             </strong>
+          </div>
+          <div v-if="collectionInfo(selectedRate)" style="margin:-12px 0 24px;font-size:13px;color:#4a5568">
+            <strong>Collect your order from:</strong>
+            <div style="white-space:pre-line">{{ collectionInfo(selectedRate) }}</div>
           </div>
         </template>
 
@@ -412,7 +427,7 @@ useHead({ title: 'Checkout' })
             {{ paymentMethodMeta[method]?.label ?? method }}
           </span>
           <p style="margin:8px 0 0 26px;font-size:13px;color:#4a5568">
-            {{ paymentMethodMeta[method]?.description }}
+            {{ method === 'cod' ? codDescription(selectedRate) : paymentMethodMeta[method]?.description }}
           </p>
         </label>
 
@@ -475,8 +490,9 @@ useHead({ title: 'Checkout' })
           </div>
 
           <div v-if="cartNeedsShipping" style="display:flex;justify-content:space-between;padding-top:8px;font-size:13px;color:#4a5568">
-            <span>Shipping</span>
+            <span>{{ collecting ? 'Collection' : 'Shipping' }}</span>
             <span v-if="!selectedRate">Not available</span>
+            <span v-else-if="collecting">{{ selectedRate.service_name }} — Free</span>
             <span v-else>{{ formatPrice(shippingDisplayPrice, cart.totals.currency_symbol) }}</span>
           </div>
 

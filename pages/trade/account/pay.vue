@@ -7,8 +7,8 @@ import { moneyText } from '~/utils/tradeAccount'
 
 useHead({ title: 'Pay invoices', meta: [{ name: 'robots', content: 'noindex' }] })
 
-const { me } = await useTrade()
-if (!me.value.enabled) throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
+const { me, requireTrade } = await useTrade()
+requireTrade()
 
 const route = useRoute()
 const requestFetch = useRequestFetch()
