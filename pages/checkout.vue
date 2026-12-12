@@ -4,6 +4,7 @@ import { rateTitle } from '~/utils/shippingLabel'
 import { countedPriceMinor, priceToMinor } from '~/utils/shippingChoice'
 import { orderAddresses, addressComplete } from '~/utils/checkoutAddress'
 import { isCollectionRate, collectionInfo, codDescription } from '~/utils/collection'
+import { PAYMENT_UNAVAILABLE_MESSAGE, usablePaymentMethods, noPaymentMethod, paymentChoiceValid, checkoutErrorText } from '~/utils/paymentAvailability'
 
 const { cart, cartLoading, cartLoaded, itemCount, fetchCart } = useCart()
 // The courier/rate choice is now made on /cart (before any contact/billing
@@ -142,7 +143,9 @@ const displayTotal = computed(() => {
 // a store with only COD configured sees just COD, exactly as before; a store
 // with PayFast configured (Store Builder ▸ Payment) sees both. Unknown
 // gateway ids (anything without copy below) are filtered out rather than
-// shown with a blank label.
+// shown with a blank label. A store that reports NONE has none (Row 174): there is
+// no Cash on delivery fallback any more (WooCommerce refused it), the page says so
+// and Place Order stays disabled (utils/paymentAvailability.ts).
 const paymentMethodMeta: Record<string, { label: string; description: string }> = {
   cod: {
     label: 'Cash on Delivery',
@@ -153,14 +156,12 @@ const paymentMethodMeta: Record<string, { label: string; description: string }> 
     description: 'Pay securely online via PayFast. You’ll be redirected to complete payment, then brought back here.',
   },
 }
-const availablePaymentMethods = computed(() => {
-  const methods = cart.value?.payment_methods?.filter(m => paymentMethodMeta[m]) ?? []
-  return methods.length ? methods : ['cod']
-})
-const selectedPaymentMethod = ref('cod')
+const availablePaymentMethods = computed(() => usablePaymentMethods(cart.value?.payment_methods, Object.keys(paymentMethodMeta)))
+const noPayment = computed(() => noPaymentMethod(cartLoaded.value && !cartLoading.value && (cart.value?.items_count ?? 0) > 0, availablePaymentMethods.value))
+const selectedPaymentMethod = ref('')
 watch(availablePaymentMethods, (methods) => {
   if (!methods.includes(selectedPaymentMethod.value)) {
-    selectedPaymentMethod.value = methods[0] ?? 'cod'
+    selectedPaymentMethod.value = methods[0] ?? ''
   }
 }, { immediate: true })
 
@@ -183,6 +184,7 @@ const canSubmit = computed(() =>
   (!cartNeedsShipping.value || (addressComplete(quoteAddress) && (!provinceOptions.value || quoteAddress.state))) &&
   billingComplete.value &&
   (cart.value?.items_count ?? 0) > 0 &&
+  paymentChoiceValid(selectedPaymentMethod.value, availablePaymentMethods.value) &&
   shippingResolved.value
 )
 
@@ -249,10 +251,9 @@ async function placeOrder() {
 
     await fetchCart()
   } catch (err: unknown) {
-    // e.data.statusMessage (not e.data.message) carries the real WooCommerce
-    // validation reason -- confirmed live, see coupon.post.ts.
-    const e = err as { data?: { statusMessage?: string; message?: string }; statusMessage?: string; message?: string }
-    error.value = e?.data?.statusMessage ?? e?.statusMessage ?? e?.data?.message ?? e?.message ?? 'Order failed. Please try again.'
+    // The response body's message carries the real WooCommerce reason in full (Row 174: the status text cannot carry an
+    // em dash, so it used to arrive with the words run together); the status text is the fallback.
+    error.value = checkoutErrorText(err)
   } finally {
     loading.value = false
   }
@@ -418,6 +419,10 @@ useHead({ title: 'Checkout' })
 
         <!-- Payment method -->
         <h2 style="font-size:18px;font-weight:600;color:#2d3748;margin:0 0 16px">Payment</h2>
+        <div v-if="noPayment" id="no-payment-method" role="alert"
+          style="background:#fff5f5;border:1px solid #fed7d7;border-radius:8px;padding:12px 16px;margin-bottom:16px;color:#c53030;font-size:14px">
+          {{ PAYMENT_UNAVAILABLE_MESSAGE }}
+        </div>
         <label v-for="method in availablePaymentMethods" :key="method"
           style="display:block;border:2px solid #e2e8f0;border-radius:8px;padding:16px;margin-bottom:12px;cursor:pointer"
           :style="{ borderColor: selectedPaymentMethod === method ? '#3182ce' : '#e2e8f0', background: selectedPaymentMethod === method ? '#ebf4ff' : '#fff' }">
@@ -437,7 +442,7 @@ useHead({ title: 'Checkout' })
 
         <button
           @click="placeOrder"
-          :disabled="!canSubmit || loading || cartLoading"
+          :disabled="!canSubmit || noPayment || loading || cartLoading"
           :style="{
             width: '100%', padding: '16px', background: canSubmit ? '#2b6cb0' : '#a0aec0',
             color: '#fff', border: 'none', borderRadius: '8px',
