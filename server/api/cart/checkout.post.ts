@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { checkoutDeliveryRefusal } from '~/utils/deliveryAvailability'
 import { applyCartRate, RATE_NOT_APPLIED_MESSAGE } from '~/utils/shippingChoice'
 import { isServerPriced, COURIER_OFF_MESSAGE } from '~/utils/deliveryPricing'
+import { headerSafeStatusMessage } from '~/utils/paymentAvailability'
 
 export default defineEventHandler(async (event) => {
   const config   = useRuntimeConfig()
@@ -192,7 +193,10 @@ export default defineEventHandler(async (event) => {
   } catch (err: unknown) {
     const e = err as { statusCode?: number; data?: { message?: string } }
     const message = e?.data?.message ?? 'Checkout failed. Please check your details and try again.'
-    throw createError({ statusCode: e?.statusCode ?? 400, statusMessage: message })
+    // Row 174: WooCommerce's text goes in the response BODY (message) in full. It used to be only the HTTP status text,
+    // which cannot carry an em dash, so "is not available for this order—please choose..." reached the shopper as
+    // "orderplease". The status line gets a header-safe copy (dashes written as " - ").
+    throw createError({ statusCode: e?.statusCode ?? 400, statusMessage: headerSafeStatusMessage(message), message })
   }
   const { data, session } = checkoutResult
 
