@@ -11,11 +11,16 @@ const requestFetch = useRequestFetch()
 const { data: o, error } = await useAsyncData(`trade-order-${ref_}`, () => requestFetch<any>(`/api/trade/order/${encodeURIComponent(ref_)}`).catch(() => null))
 
 import { tradeInvoiceLink } from '~/utils/tradeInvoiceLink'
-const invoiceLink = computed(() => tradeInvoiceLink(o.value))
+// A paid order never offers Pay now, whatever the invoice page would say (Row 176).
+const invoiceLink = computed(() => { const l = tradeInvoiceLink(o.value); return l && tradePayState(o.value) === 'paid' ? { ...l, payNow: false, label: 'View your invoice' } : l })
 import { prepayCase, prepayHeading } from '~/utils/tradePrepayText'
+import { tradePayState, tradeAmountDue } from '~/utils/tradePaymentState'
+// Paid or not comes from Stratum's record of the money received, not from the order's payment method (Row 176).
+const payState = computed(() => tradePayState(o.value))
+const amountDue = computed(() => tradeAmountDue(o.value))
 // A prepay order that is still waiting for its money shows the invoice link INSIDE the payment box (Decision Log #153); every other
 // order keeps the link above the box.
-const prepayWaiting = computed(() => o.value?.payment?.basis === 'prepay' && o.value?.status === 'awaiting_payment')
+const prepayWaiting = computed(() => o.value?.payment?.basis === 'prepay' && o.value?.status === 'awaiting_payment' && payState.value !== 'paid')
 const prepay = computed(() => prepayCase(o.value, invoiceLink.value?.payNow === true))
 const sym = computed(() => (o.value?.currency === 'ZAR' ? 'R' : o.value?.currency || ''))
 function money(v: string | number) {
@@ -26,7 +31,7 @@ const cell = 'padding:10px 8px;border-bottom:1px solid #e2e8f0;font-size:14px'
 const right = cell + ';text-align:right;white-space:nowrap'
 
 // Proof of payment (Session 6c): only for an order that is waiting for its EFT. The page sends file names and contents; the platform decides.
-const awaiting = computed(() => o.value?.status === 'awaiting_payment' && o.value?.payment?.basis === 'prepay')
+const awaiting = computed(() => o.value?.status === 'awaiting_payment' && o.value?.payment?.basis === 'prepay' && payState.value !== 'paid')
 const pop = ref<{ eft: boolean; proofs: Array<{ name: string; uploaded_at: string; status: string; decline_reason: string }> }>({ eft: false, proofs: [] })
 const popMessage = ref('')
 const popOk = ref(true)
@@ -107,8 +112,12 @@ async function uploadPop(e: Event) {
 
       <div v-if="o.status !== 'cancelled' && o.status !== 'expired'" style="background:#f7fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin-top:24px;font-size:14px" data-testid="order-payment">
         <template v-if="o.payment.basis === 'terms'"><strong>Payment: on account</strong>, {{ o.payment.terms_name }}.<template v-if="o.invoice_number"> Due {{ o.payment.due_date }}.</template><template v-else> Your invoice is issued when the order is approved.</template></template>
+        <template v-else-if="payState === 'paid'">
+          <strong data-testid="order-payment-heading">Paid &mdash; thank you.</strong> Your order is being prepared.
+        </template>
         <template v-else>
           <strong data-testid="order-payment-heading">{{ prepayHeading(prepay) }}</strong> Your order is awaiting payment.
+          <div v-if="payState === 'part' && amountDue > 0" style="margin-top:8px" data-testid="order-part-paid">We have received part of your payment. <strong>{{ money(amountDue) }}</strong> is still due.</div>
           <p v-if="invoiceLink && (prepay === 'online' || prepay === 'online_and_eft')" style="margin:10px 0 0" data-testid="order-invoice-link">
             <a :href="invoiceLink.href" target="_blank" rel="noopener" data-pay-now="yes"
               style="display:inline-block;background:#2f855a;color:#fff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:6px">Pay now</a>
