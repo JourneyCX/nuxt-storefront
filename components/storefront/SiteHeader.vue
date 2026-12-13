@@ -18,6 +18,7 @@ import type { SiteSettings } from '~/server/utils/stratum'
 // instantiated in the first place.
 import CartDrawer from '~/components/storefront/CartDrawer.vue'
 
+import { SHOPPER_ACCOUNTS_ENABLED } from '~/utils/shopperAccounts'
 const props = defineProps<{ settings: SiteSettings }>()
 
 const { itemCount, openCart, fetchCart } = useCart()
@@ -127,6 +128,7 @@ const navItemSpacing = computed(() => props.settings.headerNavItemSpacing || 28)
           :style="{ backgroundColor: settings.headerAccentColor || settings.headerTextColor || '#1a202c', color:'#ffffff', padding:'8px 16px', borderRadius:'4px', fontSize:'14px', fontWeight:600, textDecoration:'none' }"
         >{{ settings.headerCtaText }}</a>
         <a
+          v-if="SHOPPER_ACCOUNTS_ENABLED"
           :href="account ? '/account' : '/login'"
           :style="{ display:'inline-flex', background:'none', border:'none', cursor:'pointer', padding:'4px', lineHeight:1, textDecoration:'none', color: settings.headerTextColor || '#1a202c' }"
           :aria-label="account ? 'My Account' : 'Log In'"
