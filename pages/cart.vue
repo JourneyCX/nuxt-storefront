@@ -194,15 +194,22 @@ async function onSelectRate(rate: ShippingCheckoutRate) {
     }
 
     // Kept server-side for every provider: checkout reads it and refuses an order that would not carry this price.
-    await $fetch('/api/cart/shipping-select', { method: 'POST', body: { rate: chosen } })
+    // Row 167: for a courier the answer carries the price Stratum holds; that, not the browser's copy, is shown and kept.
+    const saved = await $fetch<{ rate?: ShippingCheckoutRate }>('/api/cart/shipping-select', { method: 'POST', body: { rate: chosen } })
+    if (rate.provider !== 'woocommerce_native' && saved?.rate) {
+      chosen = saved.rate
+      shippingRates.value = shippingRates.value.map(r => rateKey(r) === rateKey(chosen) ? chosen : r)
+    }
 
     // quoteAddress is the shared useShippingQuote() singleton itself (not a
     // local copy) -- the v-model bindings above already mutate it in place,
     // so /checkout picks up the same values with no extra handoff step.
     selectRate(chosen)
-  } catch {
+  } catch (err: unknown) {
     selectRate(null)
-    shippingError.value = RATE_NOT_APPLIED_MESSAGE
+    // a courier choice Stratum refused says why (quote gone, expired); anything else keeps the standard message
+    const msg = (err as { statusCode?: number; statusMessage?: string } | null)
+    shippingError.value = rate.provider !== 'woocommerce_native' && msg?.statusCode === 409 && msg.statusMessage ? msg.statusMessage : RATE_NOT_APPLIED_MESSAGE
   } finally {
     shippingLoading.value = false
   }

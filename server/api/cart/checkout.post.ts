@@ -1,4 +1,4 @@
-import { createWcClient, createWcStoreClient, attachOrderCustomer, attachOrderLineItemsMeta, getSupplierNetworkMerchantProductId } from '~/server/utils/woocommerce'
+import { createWcClient, createWcStoreClient, attachOrderCustomer, attachOrderLineItemsMeta, attachOrderShippingLine, cancelOrderAndReleaseHold, getSupplierNetworkMerchantProductId } from '~/server/utils/woocommerce'
 import { fetchWooCredentials, fetchSelectedShippingCheckoutRate }  from '~/server/utils/stratum'
 import type { WcCheckoutPayload } from '~/server/utils/woocommerce'
 import { getRawCookie, setRawCookie, deleteRawCookie, getRawBody } from '~/server/utils/http-compat'
@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { checkoutDeliveryRefusal } from '~/utils/deliveryAvailability'
 import { applyCartRate, RATE_NOT_APPLIED_MESSAGE } from '~/utils/shippingChoice'
 import { isServerPriced, COURIER_OFF_MESSAGE } from '~/utils/deliveryPricing'
+import { decideSelectedRate } from '~/server/utils/shippingQuote'
 import { headerSafeStatusMessage } from '~/utils/paymentAvailability'
 
 export default defineEventHandler(async (event) => {
@@ -36,12 +37,21 @@ export default defineEventHandler(async (event) => {
   const shippingSession = getRawCookie(event, `shipping-session-${tenantId}`)
   let hasStratumSelection = false
   let chosenRateId: string | null = null
+  // Row 167: a courier choice is priced from the quote Stratum holds, read here from Stratum, never from the browser.
+  let courierRate: { provider: string; courier_name?: string | null; service_name: string; price: number } | null = null
   if (wooStoreId && shippingSession) {
     const sel = await fetchSelectedShippingCheckoutRate(config.stratumInternalUrl, wooStoreId, shippingSession, tenantId).catch(() => ({ rate: null }))
-    if (sel.rate) {
+    const decision = decideSelectedRate(sel)
+    if (decision.kind === 'refuse') {
+      throw createError({ statusCode: 409, statusMessage: decision.message })
+    }
+    if (decision.kind === 'external') {
       if (!isServerPriced(sel.rate)) {
         throw createError({ statusCode: 409, statusMessage: COURIER_OFF_MESSAGE })
       }
+      hasStratumSelection = true
+      courierRate = decision.rate
+    } else if (decision.kind === 'native' && sel.rate) {
       hasStratumSelection = true
       chosenRateId = sel.rate.service_code
     }
@@ -187,9 +197,22 @@ export default defineEventHandler(async (event) => {
   // Nitro's error response across the real browser->server HTTP boundary
   // (only statusCode/statusMessage/message/url do), so statusMessage is the
   // only field this can rely on; placeOrder()'s catch reads it accordingly.
+  // Row 167 (F12): a courier price is not a WooCommerce rate, so the order is created with WooCommerce's own rate and the courier
+  // price -- Stratum's held quote, read above -- is written onto it right after. The plugin holds its order event until then.
+  let expectedTotal: string | null = null
+  if (courierRate) {
+    try {
+      const { data: c } = await store.getCart(wcSession)
+      const t     = c.totals as unknown as Record<string, string | number>
+      const minor = Number(t.currency_minor_unit ?? 2)
+      const sum   = parseInt(String(t.total_price), 10) - parseInt(String(t.total_shipping ?? 0), 10) - parseInt(String(t.total_shipping_tax ?? 0), 10) + Math.round(courierRate.price * 10 ** minor)
+      expectedTotal = (sum / 10 ** minor).toFixed(minor)
+    } catch { /* only a cross-check; its absence never blocks an order */ }
+  }
+
   let checkoutResult: Awaited<ReturnType<typeof store.checkout>>
   try {
-    checkoutResult = await store.checkout(body, wcSession)
+    checkoutResult = await store.checkout(body, wcSession, courierRate ? { 'X-Stratum-Shipping-Pending': '1' } : undefined)
   } catch (err: unknown) {
     const e = err as { statusCode?: number; data?: { message?: string } }
     const message = e?.data?.message ?? 'Checkout failed. Please check your details and try again.'
@@ -203,6 +226,27 @@ export default defineEventHandler(async (event) => {
   // Clear the cart session cookie on successful order
   deleteRawCookie(event, `wc-session-${tenantId}`)
   if (session) setRawCookie(event, `wc-session-${tenantId}`, session, { httpOnly: true, sameSite: 'lax', path: '/' })
+
+  if (courierRate && data?.order_id) {
+    const methodId = `external_${courierRate.provider}`
+    const title    = `${courierRate.courier_name ?? courierRate.provider} - ${courierRate.service_name}`
+    const meta = [{ key: 'stratum_hold_until', value: '0' }, ...(expectedTotal ? [{ key: 'stratum_expected_total', value: expectedTotal }] : [])]
+    let attached = false
+    for (let attempt = 0; attempt < 2 && !attached; attempt++) {
+      try {
+        const upd  = await attachOrderShippingLine(creds.url, creds.key, creds.secret, data.order_id, methodId, title, courierRate.price, meta)
+        const line = (upd.shipping_lines ?? []).find(l => l.method_id === methodId)
+        attached   = !!line && Math.abs(parseFloat(line.total) - courierRate.price) < 0.005
+      } catch (e) {
+        console.error('[checkout] shipping attach attempt', attempt + 1, 'failed for order', data.order_id, e)
+      }
+    }
+    if (!attached) {
+      await cancelOrderAndReleaseHold(creds.url, creds.key, creds.secret, data.order_id)
+        .catch(e => console.error('[checkout] cancel failed for order', data.order_id, '(the plugin hold expires by itself)', e))
+      throw createError({ statusCode: 502, statusMessage: 'We could not confirm the delivery cost for your order, so it was not placed and nothing was charged. Your basket was cleared; please add your items again and try once more.' })
+    }
+  }
 
   // The Store API checkout call above has no idea about this app's own
   // account-session cookie -- it only knows its own anonymous cart-token
