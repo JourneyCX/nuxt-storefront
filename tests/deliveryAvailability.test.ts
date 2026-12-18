@@ -83,7 +83,7 @@ test('DA-11 checkout handler refuses with 409 before the Supplier Network reserv
   assert.match(src, /hasStratumSelection = true/)
 })
 
-test('DA-12 the selection is looked up once, and a courier choice is ordered only at Stratum's held quote (#167, Row 167)', () => {
+test('DA-12 the selection is looked up once, and a courier choice is ordered only at the quote Stratum holds (#167, Row 167)', () => {
   const src = read('server/api/cart/checkout.post.ts')
   assert.equal((src.match(/fetchSelectedShippingCheckoutRate\(/g) ?? []).length, 1)
   assert.match(src, /if \(!isServerPriced\(sel\.rate\)\) \{\s+throw createError/)
