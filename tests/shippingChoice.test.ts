@@ -95,7 +95,7 @@ test('SC-10 cart page: address before select, selected only after it is counted 
   assert.ok(fn.indexOf('applyCartRate') < fn.indexOf('/api/cart/shipping-select'))
   assert.ok(fn.indexOf('/api/cart/shipping-select') < fn.indexOf('selectRate(chosen)'))
   assert.doesNotMatch(fn, /shipping-select[^\n]*\.catch/, 'a choice Stratum did not keep is not shown as selected')
-  assert.match(fn, /catch \{\s+selectRate\(null\)/)
+  assert.match(fn, /catch( \(err: unknown\))? \{\s+selectRate\(null\)/)
   assert.match(vue, /return countedPriceMinor\(cart\.value, rate\.service_code\)/)
   assert.match(vue, /shippingDisplayMinor\.value !== null/)
   assert.match(vue, /\(cart\.value\?\.items \?\? \[\]\)\.map\(i => `\$\{i\.key\}:\$\{i\.quantity\}`\)/, 'a cart change re-prices delivery')

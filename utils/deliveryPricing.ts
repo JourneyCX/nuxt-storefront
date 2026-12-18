@@ -8,6 +8,10 @@ export const SERVER_PRICED_PROVIDER = 'woocommerce_native'
 
 export const COURIER_OFF_MESSAGE = 'That delivery option is not available at the moment. Please go back to your cart and choose another. Nothing was ordered or charged.'
 
-export function isServerPriced(rate: { provider?: string | null } | null | undefined): boolean {
-  return rate?.provider === SERVER_PRICED_PROVIDER
+export function isServerPriced(rate: { provider?: string | null; quoted?: boolean | null } | null | undefined): boolean {
+  if (rate?.provider === SERVER_PRICED_PROVIDER) return true
+  // Row 167: a courier price counts only when STRATUM says it holds that quote (`quoted`). Stratum sets the flag itself, and only on
+  // rates it answers with while the courier switch is on, so with the switch off no courier rate ever carries it. A flag sent by the
+  // browser is never read: the selection is re-read from Stratum at order time (server/utils/shippingQuote.ts).
+  return rate?.quoted === true
 }

@@ -499,6 +499,8 @@ export interface ShippingCheckoutRate {
   // correct without any extra order-attach step. External providers have no
   // WC package/rate to select against.
   package_id?:     number
+  // Row 167: set by Stratum (never read from the browser) on a courier rate whose price Stratum holds.
+  quoted?:         boolean
   // #164: "Collect from us" (utils/collection.ts).
   is_collection?:   boolean
   collection_info?: string | null
