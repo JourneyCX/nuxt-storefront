@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rateEtaLabel } from '~/utils/shippingEta'
 import type { ShippingCheckoutRate, ShippingCheckoutRatesResponse } from '~/server/utils/stratum'
 import { courierToShow } from '~/utils/shippingLabel'
 import { isDeliveryUnavailable, emptyRatesMessage } from '~/utils/deliveryAvailability'
@@ -97,7 +98,8 @@ function rateMeta(rate: ShippingCheckoutRate) {
   const parts: string[] = []
   const courier = courierToShow(rate)
   if (courier) parts.push(courier)
-  if (rate.eta_days) parts.push(`${rate.eta_days} day${rate.eta_days === 1 ? '' : 's'}`)
+  const eta = rateEtaLabel(rate)
+  if (eta) parts.push(eta)
   return parts.join(' · ')
 }
 
