@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rateEtaLabel } from '~/utils/shippingEta'
 import { courierToShow } from '~/utils/shippingLabel'
 // Vue twin of studio-app's ShippingOptions.tsx ("Shipping Options (Any
 // Provider)" Puck block) — was entirely missing from StorefrontRenderer.vue's
@@ -33,6 +34,7 @@ interface ShippingRate {
   price?:           number
   currency?:        string
   eta_days?:        number | null
+  eta_text?:        string | null
   is_pickup_point?: boolean
   courier_name?:    string | null
   pickup_point_id?:          string
@@ -167,8 +169,7 @@ function needsPickupPick(rate: ShippingRate) {
 }
 function rateMeta(rate: ShippingRate) {
   const courier  = props.showCourierNames !== false ? courierToShow(rate) : ''
-  const eta      = props.showEstDelivery !== false && rate.eta_days
-    ? `${rate.eta_days} day${rate.eta_days !== 1 ? 's' : ''}` : ''
+  const eta      = props.showEstDelivery !== false ? rateEtaLabel(rate) : ''
   const isResolvedPickup = !!rate.is_pickup_point && !!rate.pickup_point_id
   const distance = isResolvedPickup && rate.pickup_point_distance_km != null
     ? `${rate.pickup_point_distance_km.toFixed(1)} km` : ''

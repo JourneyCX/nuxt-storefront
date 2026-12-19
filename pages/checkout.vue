@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rateEtaLabel } from '~/utils/shippingEta'
 import type { WcCheckoutPayload, WcOrder } from '~/server/utils/woocommerce'
 import { rateTitle } from '~/utils/shippingLabel'
 import { countedPriceMinor, priceToMinor } from '~/utils/shippingChoice'
@@ -405,7 +406,7 @@ useHead({ title: 'Checkout' })
           <div v-if="selectedRate" style="display:flex;align-items:center;justify-content:space-between;border:1.5px solid #3182ce;background:#ebf4ff;border-radius:8px;padding:12px 16px;margin-bottom:24px">
             <span style="font-size:14px;color:#2d3748">
               {{ rateTitle(selectedRate) }}
-              <span v-if="selectedRate.eta_days" style="color:#a0aec0">({{ selectedRate.eta_days }} day{{ selectedRate.eta_days === 1 ? '' : 's' }})</span>
+              <span v-if="rateEtaLabel(selectedRate)" style="color:#a0aec0">({{ rateEtaLabel(selectedRate) }})</span>
             </span>
             <strong style="font-size:14px;color:#2d3748">
               {{ collecting ? 'Free' : formatPrice(shippingDisplayPrice, cart?.totals.currency_symbol ?? '') }}

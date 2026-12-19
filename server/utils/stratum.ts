@@ -491,6 +491,7 @@ export interface ShippingCheckoutRate {
   price:           number
   currency:        string
   eta_days:        number | null
+  eta_text?:       string | null
   is_pickup_point: boolean
   courier_name:    string | null
   // Only meaningful when provider === 'woocommerce_native' -- lets the

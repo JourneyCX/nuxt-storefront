@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rateEtaLabel } from '~/utils/shippingEta'
 import { courierToShow } from '~/utils/shippingLabel'
 // Vue twin of studio-app's ShippingSummary.tsx ("Shipping Summary (Any
 // Provider)" block) — see ShippingOptions.vue's header comment. Purely a
@@ -20,6 +21,7 @@ interface ShippingRate {
   price?:           number
   currency?:        string
   eta_days?:        number | null
+  eta_text?:        string | null
   is_pickup_point?: boolean
   courier_name?:    string | null
   pickup_point_id?:          string
@@ -62,7 +64,7 @@ const isFree    = computed(() => (rate.value?.price ?? 0) === 0)
 const icon      = computed(() => isPickup.value ? '📦' : isFree.value ? '🎁' : '🚚')
 const name      = computed(() => resolvedPickupName.value || rate.value?.service_name || 'Delivery')
 const courier   = computed(() => showCourier.value && courierToShow(rate.value) ? ` · ${courierToShow(rate.value)}` : '')
-const eta       = computed(() => showEta.value && rate.value?.eta_days ? `${rate.value.eta_days} day${rate.value.eta_days !== 1 ? 's' : ''}` : '')
+const eta       = computed(() => showEta.value ? rateEtaLabel(rate.value) : '')
 const hasResolvedPickup = computed(() => isPickup.value && !!(pickupPoint.value || rate.value?.pickup_point_id))
 
 function priceLabel() {
