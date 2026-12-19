@@ -35,6 +35,17 @@ export function decideSelectedRate(sel: SelectedRateAnswer | null | undefined): 
   return { kind: 'external', rate: sel.rate }
 }
 
+/**
+ * The order meta that ties the order to the courier quote behind its delivery price (`stratum_quote_id`). The id comes from Stratum's
+ * answer (never the browser) and is only a log row number; anything that is not a positive whole number writes nothing, so the order
+ * is placed exactly as before.
+ */
+export function quoteIdMeta(sel: { quote_id?: unknown } | null | undefined): { key: string; value: string }[] {
+  const id = sel?.quote_id
+  if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) return []
+  return [{ key: 'stratum_quote_id', value: String(id) }]
+}
+
 /** What the shopper is told when Stratum refuses a choice (its 409 answer carries the plain message in `error`). */
 export function selectRefusalMessage(err: unknown): string {
   const e = err as { data?: { error?: string }; statusMessage?: string } | null

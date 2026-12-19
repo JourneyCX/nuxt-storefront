@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { decideSelectedRate, selectRefusalMessage } from '../server/utils/shippingQuote.ts'
+import { decideSelectedRate, selectRefusalMessage, quoteIdMeta } from '../server/utils/shippingQuote.ts'
 
 const courier = { provider: 'courier_guy', courier_name: 'The Courier Guy', service_name: 'Economy', price: 95 }
 
@@ -70,4 +70,18 @@ test('the checkout puts a courier price on the order only from the selection it 
   assert.match(src, /courierRate = decision\.rate/)
   assert.match(src, /attachOrderShippingLine\([^)]*courierRate\.price/)
   assert.doesNotMatch(src, /body\.rate|body\?\.rate|body\.shipping_price/)
+})
+
+test('the quote id from Stratum is written onto the order as meta, and only a real id is', () => {
+  assert.deepEqual(quoteIdMeta({ quote_id: 812 }), [{ key: 'stratum_quote_id', value: '812' }])
+  for (const bad of [null, undefined, 0, -3, 1.5, '12', NaN, {}, [], true]) assert.deepEqual(quoteIdMeta({ quote_id: bad }), [])
+  assert.deepEqual(quoteIdMeta(null), [])
+  assert.deepEqual(quoteIdMeta({}), [])
+})
+
+test('the checkout writes the quote id with the courier shipping line, taken from Stratum\'s answer only', () => {
+  const src = readFileSync(new URL('../server/api/cart/checkout.post.ts', import.meta.url), 'utf8')
+  assert.match(src, /quoteMeta = quoteIdMeta\(sel\)/)
+  assert.match(src, /\.\.\.quoteMeta/)
+  assert.ok(!/body\??\.quote/i.test(src), 'nothing about the quote is read from the browser')
 })
