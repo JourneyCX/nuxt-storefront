@@ -534,7 +534,7 @@ export async function fetchSelectedShippingCheckoutRate(
   storeId:      number,
   sessionToken: string,
   tenantId:     number
-): Promise<{ rate: ShippingCheckoutRate | null; session_token: string }> {
+): Promise<{ rate: ShippingCheckoutRate | null; session_token: string; quote_id?: number | null }> {
   return $fetch(`${stratumUrl}/shipping_checkout/selected_rate`, {
     query: { store_id: storeId, tenant_id: tenantId, session_token: sessionToken },
   })

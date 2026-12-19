@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { checkoutDeliveryRefusal } from '~/utils/deliveryAvailability'
 import { applyCartRate, RATE_NOT_APPLIED_MESSAGE } from '~/utils/shippingChoice'
 import { isServerPriced, COURIER_OFF_MESSAGE } from '~/utils/deliveryPricing'
-import { decideSelectedRate } from '~/server/utils/shippingQuote'
+import { decideSelectedRate, quoteIdMeta } from '~/server/utils/shippingQuote'
 import { headerSafeStatusMessage } from '~/utils/paymentAvailability'
 
 export default defineEventHandler(async (event) => {
@@ -39,6 +39,7 @@ export default defineEventHandler(async (event) => {
   let chosenRateId: string | null = null
   // Row 167: a courier choice is priced from the quote Stratum holds, read here from Stratum, never from the browser.
   let courierRate: { provider: string; courier_name?: string | null; service_name: string; price: number } | null = null
+  let quoteMeta: { key: string; value: string }[] = []
   if (wooStoreId && shippingSession) {
     const sel = await fetchSelectedShippingCheckoutRate(config.stratumInternalUrl, wooStoreId, shippingSession, tenantId).catch(() => ({ rate: null }))
     const decision = decideSelectedRate(sel)
@@ -51,6 +52,7 @@ export default defineEventHandler(async (event) => {
       }
       hasStratumSelection = true
       courierRate = decision.rate
+      quoteMeta = quoteIdMeta(sel)
     } else if (decision.kind === 'native' && sel.rate) {
       hasStratumSelection = true
       chosenRateId = sel.rate.service_code
@@ -230,7 +232,7 @@ export default defineEventHandler(async (event) => {
   if (courierRate && data?.order_id) {
     const methodId = `external_${courierRate.provider}`
     const title    = `${courierRate.courier_name ?? courierRate.provider} - ${courierRate.service_name}`
-    const meta = [{ key: 'stratum_hold_until', value: '0' }, ...(expectedTotal ? [{ key: 'stratum_expected_total', value: expectedTotal }] : [])]
+    const meta = [{ key: 'stratum_hold_until', value: '0' }, ...quoteMeta, ...(expectedTotal ? [{ key: 'stratum_expected_total', value: expectedTotal }] : [])]
     let attached = false
     for (let attempt = 0; attempt < 2 && !attached; attempt++) {
       try {
