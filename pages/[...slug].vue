@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { PuckPageData } from '~/server/utils/stratum'
 import { viewState, errorStatus } from '~/utils/viewState'
+import { fallbackSlug } from '~/utils/pageFallback'
 
 // tenantId is populated by the server middleware (event.context.tenantId).
 // useRequestEvent() returns the H3 event during SSR and null on the client;
@@ -33,13 +34,19 @@ type Answer = { state: 'ok'; page: PuckPageData } | { state: 'missing' } | { sta
 const { data: answer, status, refresh } = await useAsyncData<Answer>(
   `page-${tenantId.value}-${slug.value}`,
   async () => {
-    try {
-      const page = await requestFetch<PuckPageData>('/api/published-page', { query: { tenantId: tenantId.value, slug: slug.value } })
-      return page?.puckJson ? { state: 'ok', page } : { state: 'missing' }
-    } catch (e) {
-      // 404 = Stratum answered "no such page". Anything else (network, 5xx) is a failed call, which must never read as "not found".
-      return errorStatus(e) === 404 ? { state: 'missing' } : { state: 'failed' }
+    const one = async (name: string): Promise<Answer> => {
+      try {
+        const page = await requestFetch<PuckPageData>('/api/published-page', { query: { tenantId: tenantId.value, slug: name } })
+        return page?.puckJson ? { state: 'ok', page } : { state: 'missing' }
+      } catch (e) {
+        // 404 = Stratum answered "no such page". Anything else (network, 5xx) is a failed call, which must never read as "not found".
+        return errorStatus(e) === 404 ? { state: 'missing' } : { state: 'failed' }
+      }
     }
+    const own = await one(slug.value)
+    // /shop with no page of that name: the theme's collection page serves it (utils/pageFallback.ts). A page called "shop" always wins.
+    const alt = fallbackSlug(slug.value)
+    return own.state === 'missing' && alt ? one(alt) : own
   },
   // On the server the page waits for the answer (so the status code and the HTML are right); in the browser an in-app visit shows the
   // loading state instead of freezing the old page while it waits.

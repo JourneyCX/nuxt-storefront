@@ -5,6 +5,7 @@
 // docs/site_settings_architecture_investigation.md. Field names below match
 // server/utils/stratum.ts's SiteSettings interface (the site_settings API response).
 import type { SiteSettings } from '~/server/utils/stratum'
+import { copyrightLine } from '~/utils/footerCopyright'
 
 const props = defineProps<{ settings: SiteSettings }>()
 
@@ -105,7 +106,7 @@ const navFontSize = computed(() => props.settings.footerNavFontSize || 13)
       <p style="margin:0 0 10px;font-size:13px">
         <a href="/returns" :style="{ color: settings.footerTextColor||'#a0aec0', textDecoration:'underline', opacity:0.85 }">Returns &amp; Exchanges</a>
       </p>
-      <p style="margin:0;font-size:14px">{{ settings.footerCopyrightText || '© My Store' }}</p>
+      <p style="margin:0;font-size:14px">{{ copyrightLine(settings.footerCopyrightText, settings.businessName, new Date().getFullYear()) }}</p>
     </div>
   </footer>
 </template>
