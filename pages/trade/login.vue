@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Trade sign-in (B2B Session 4). The page only collects the email and password and posts them to /api/trade/login;
 // Stratum checks them and the storefront sets a signed HttpOnly cookie. Merchant branding only (the layout's header).
+import { safeNext, TRADE_ACCOUNT_PATH } from '~/utils/tradeLanding'
 useHead({ title: 'Trade sign in', meta: [{ name: 'robots', content: 'noindex' }] })
 
 // A store without B2B has no trade pages at all (same answer as any unknown address).
@@ -16,11 +17,8 @@ const error    = ref('')
 const input = 'width:100%;padding:12px;border:1px solid #cbd5e0;border-radius:6px;font-size:15px;box-sizing:border-box'
 const label = 'display:block;font-size:13px;font-weight:600;color:#4a5568;margin-bottom:6px'
 
-// Only ever a path on this site (never an address elsewhere).
-const next = computed(() => {
-  const n = String(route.query.next ?? '')
-  return /^\/(?!\/)[A-Za-z0-9\-_/.?=&%]*$/.test(n) ? n : '/'
-})
+// Only ever a path on this site (never an address elsewhere); '' when there is none.
+const next = computed(() => safeNext(route.query.next))
 
 async function submit() {
   error.value = ''
@@ -29,7 +27,13 @@ async function submit() {
   try {
     await $fetch('/api/trade/login', { method: 'POST', body: { email: email.value.trim(), password: password.value } })
     // A full page load, so the server renders the next page with the new session.
-    window.location.assign(next.value)
+    // Where to: the page they came from, else the home page, else (a store with no home page) the trade account. Asked of the server
+    // so it checks that the page exists; if that call fails the buyer still gets in, to the trade account, which always exists.
+    let dest = TRADE_ACCOUNT_PATH
+    try {
+      dest = (await $fetch<{ path: string }>('/api/trade/landing', { query: { next: next.value } })).path
+    } catch { /* keep the trade account */ }
+    window.location.assign(dest)
   } catch (e: any) {
     const status = e?.statusCode ?? e?.response?.status
     error.value = status === 429
