@@ -32,7 +32,7 @@ export default defineEventHandler(async (event) => {
     case 'update':   Object.assign(send, { line_id: Number(body.lineId ?? 0), qty: Number(body.qty ?? 0) }); break
     case 'remove':   Object.assign(send, { line_id: Number(body.lineId ?? 0) }); break
     case 'location': Object.assign(send, { location_id: Number(body.locationId ?? 0) }); break
-    case 'details':  Object.assign(send, { po_number: typeof body.po === 'string' ? body.po.slice(0, 60) : undefined, note: typeof body.note === 'string' ? body.note.slice(0, 600) : undefined }); break
+    case 'details':  Object.assign(send, { po_number: typeof body.po === 'string' ? body.po.slice(0, 60) : undefined, note: typeof body.note === 'string' ? body.note.slice(0, 600) : undefined, fulfilment: body.fulfilment === 'collect' || body.fulfilment === 'delivery' ? body.fulfilment : undefined }); break
     case 'place':    Object.assign(send, { token: String(body.token ?? ''), revision: String(body.revision ?? '') }); break
   }
   const r = await cartCall(event, path, send)

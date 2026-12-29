@@ -32,6 +32,12 @@ async function saveDetails() {
   const r = await act({ action: 'details', po: po.value, note: note.value })
   if (r.status === 200 && r.data?.success) { /* the token was reset by the change */ const p = await act({ action: 'prepare' }); if (p.data?.token) token.value = p.data.token }
 }
+const collecting = computed(() => view.value?.fulfilment === 'collect')
+async function setFulfilment(choice: 'delivery' | 'collect') {
+  if (busy.value || placing.value || (choice === 'collect') === collecting.value) return
+  const r = await act({ action: 'details', fulfilment: choice })
+  if (r.status === 200 && r.data?.success) { const p = await act({ action: 'prepare' }); if (p.data?.token) token.value = p.data.token }
+}
 async function setLocation(e: Event) {
   await act({ action: 'location', locationId: Number((e.target as HTMLSelectElement).value) })
   const p = await act({ action: 'prepare' }); if (p.data?.token) token.value = p.data.token
@@ -122,8 +128,17 @@ const input = 'width:100%;padding:12px;border:1px solid #cbd5e0;border-radius:6p
 
         <div style="display:flex;gap:32px;flex-wrap:wrap">
           <div style="flex:1;min-width:300px">
+            <fieldset v-if="view.collection" data-testid="fulfilment" style="border:0;padding:0;margin:0 0 16px">
+              <legend :style="label">How would you like to get your order?</legend>
+              <label style="display:block;margin:4px 0;font-size:15px"><input type="radio" name="fulfilment" data-testid="fulfilment-delivery" :checked="!collecting" :disabled="busy || placing" @change="setFulfilment('delivery')" /> Delivery</label>
+              <label style="display:block;margin:4px 0;font-size:15px"><input type="radio" name="fulfilment" data-testid="fulfilment-collect" :checked="collecting" :disabled="busy || placing" @change="setFulfilment('collect')" /> Collect from us (no delivery fee)</label>
+              <div v-if="collecting" data-testid="collection-info" style="margin-top:8px;background:#f7fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;font-size:14px">
+                <strong>Collect from:</strong>
+                <div style="white-space:pre-line;margin-top:4px">{{ view.collection.info || 'Please contact us for the collection address.' }}</div>
+              </div>
+            </fieldset>
             <div style="margin-bottom:16px">
-              <label for="loc" :style="label">Deliver to</label>
+              <label for="loc" :style="label">{{ collecting ? 'Your branch' : 'Deliver to' }}</label>
               <select id="loc" :value="view.cart.location_id" :disabled="busy || placing" :style="input" @change="setLocation">
                 <option v-for="loc in view.locations" :key="loc.id" :value="loc.id">{{ loc.label }}{{ loc.address ? ' - ' + loc.address : '' }}</option>
               </select>
@@ -180,7 +195,7 @@ const input = 'width:100%;padding:12px;border:1px solid #cbd5e0;border-radius:6p
             <p v-for="b in blockers.filter(x => x !== 'PO_REQUIRED')" :key="b" style="color:#c53030;font-size:13px;margin:6px 0">
               <template v-if="b === 'MINIMUM'">Minimum order {{ money(view.minimum.amount) }}: add {{ money(view.minimum.shortfall) }} more.</template>
               <template v-else-if="b === 'ON_HOLD' || b === 'COMPANY_STATUS'">Your account cannot order right now. Please contact us.</template>
-              <template v-else-if="b === 'NO_LOCATION'">Choose where to deliver.</template>
+              <template v-else-if="b === 'NO_LOCATION'">{{ collecting ? 'Choose your branch.' : 'Choose where to deliver.' }}</template>
               <template v-else>Some items need attention. <NuxtLink to="/trade/cart" external style="color:#c53030;text-decoration:underline">Go back to the cart</NuxtLink>.</template>
             </p>
             <button type="button" data-testid="place-order" :disabled="placing || busy || !token || blockers.length > 0"

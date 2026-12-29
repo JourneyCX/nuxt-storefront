@@ -152,7 +152,8 @@ async function uploadPop(e: Event) {
             <p v-if="popMessage" :role="popOk ? 'status' : 'alert'" data-testid="order-pop-message" :style="{ margin: '8px 0 0', color: popOk ? '#276749' : '#c53030' }">{{ popMessage }}</p>
           </div>
         </template>
-        <div style="margin-top:10px"><strong>Deliver to:</strong> {{ o.delivery.location }}<template v-if="o.delivery.lead_time">. Lead time: {{ o.delivery.lead_time }}.</template></div>
+        <div v-if="o.fulfilment === 'collect'" data-testid="order-collect" style="margin-top:10px"><strong>Collect from us.</strong> This order is not delivered.<div v-if="o.collection_info" style="white-space:pre-line">{{ o.collection_info }}</div><div v-else>Contact us for the collection address.</div></div>
+        <div v-else style="margin-top:10px"><strong>Deliver to:</strong> {{ o.delivery.location }}<template v-if="o.delivery.lead_time">. Lead time: {{ o.delivery.lead_time }}.</template></div>
       </div>
       <p style="margin-top:24px"><NuxtLink to="/" style="color:#2b6cb0">Continue shopping</NuxtLink></p>
     </template>

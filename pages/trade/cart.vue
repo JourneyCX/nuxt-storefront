@@ -99,7 +99,7 @@ const right = cell + ';text-align:right;white-space:nowrap'
 
         <div style="display:flex;gap:32px;flex-wrap:wrap;margin-top:24px">
           <div style="flex:1;min-width:280px">
-            <label for="loc" style="display:block;font-size:13px;font-weight:600;color:#4a5568;margin-bottom:6px">Deliver to</label>
+            <label for="loc" style="display:block;font-size:13px;font-weight:600;color:#4a5568;margin-bottom:6px">{{ view.fulfilment === 'collect' ? 'Your branch' : 'Deliver to' }}</label>
             <select id="loc" :value="view.cart.location_id" :disabled="busy" style="width:100%;padding:12px;border:1px solid #cbd5e0;border-radius:6px;font-size:15px" @change="setLocation">
               <option v-for="loc in view.locations" :key="loc.id" :value="loc.id">{{ loc.label }}{{ loc.address ? ' - ' + loc.address : '' }}</option>
             </select>
@@ -109,6 +109,7 @@ const right = cell + ';text-align:right;white-space:nowrap'
               <template v-else>free on this order.</template>
               <template v-if="view.delivery.lead_time"> Lead time: {{ view.delivery.lead_time }}.</template>
             </p>
+            <p v-else-if="view.fulfilment === 'collect'" data-testid="collect-info" style="color:#4a5568;font-size:14px;margin:12px 0 0">You will collect this order from us. No delivery fee.</p>
             <p v-else style="color:#4a5568;font-size:14px;margin:12px 0 0">Delivery is arranged with us after you order.</p>
             <p style="color:#4a5568;font-size:14px;margin:8px 0 0">
               <template v-if="view.payment.basis === 'terms'">Payment: on account, {{ view.payment.terms_name }}.</template>
